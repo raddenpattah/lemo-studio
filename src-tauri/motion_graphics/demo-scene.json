@@ -1,0 +1,98 @@
+{
+  "template": "product-feature-showcase",
+  "canvas": {
+    "width": 720,
+    "height": 1280,
+    "fps": 24
+  },
+  "durationSeconds": 15,
+  "timings": {
+    "openingEndSeconds": 3,
+    "calloutsEndSeconds": 7,
+    "featuresEndSeconds": 11
+  },
+  "text": {
+    "kicker": "LEMO STUDIO / DEMO STUDY",
+    "headline": "Built for the next move.",
+    "productName": "ORBIT X",
+    "disclaimer": "DEMO · ALL SPECIFICATIONS ARE FICTIONAL",
+    "featureHeading": "A closer look",
+    "closingLine": "A product story in motion.",
+    "callToAction": "Explore the demo"
+  },
+  "palette": {
+    "background": "#111417",
+    "panel": "#1B2024",
+    "text": "#F4F1EA",
+    "muted": "#9AA4A9",
+    "accent": "#E8A76F",
+    "secondaryAccent": "#78C6BD"
+  },
+  "layout": {
+    "headerX": 56,
+    "headerY": 82,
+    "headlineX": 56,
+    "headlineY": 156,
+    "disclaimerX": 56,
+    "disclaimerY": 1220,
+    "featureHeadingX": 56,
+    "featureHeadingY": 205,
+    "closingLineX": 56,
+    "closingLineY": 210,
+    "callToActionX": 56,
+    "callToActionY": 1060
+  },
+  "product": {
+    "imageAsset": "processor-demo.svg",
+    "x": 360,
+    "y": 550,
+    "width": 470,
+    "height": 470,
+    "zoomFrom": 0.92,
+    "zoomTo": 1.1
+  },
+  "callouts": [
+    {
+      "label": "DEMO · Core array",
+      "startSeconds": 3,
+      "fromX": 528,
+      "fromY": 376,
+      "toX": 439,
+      "toY": 475,
+      "labelX": 540,
+      "labelY": 360,
+      "labelAnchor": "start"
+    },
+    {
+      "label": "DEMO · Package edge",
+      "startSeconds": 3.65,
+      "fromX": 190,
+      "fromY": 708,
+      "toX": 275,
+      "toY": 630,
+      "labelX": 56,
+      "labelY": 760,
+      "labelAnchor": "start"
+    }
+  ],
+  "features": [
+    {
+      "label": "DEMO · 8-core sample",
+      "startSeconds": 7,
+      "x": 64,
+      "y": 430
+    },
+    {
+      "label": "DEMO · 4.2 GHz sample",
+      "startSeconds": 8.15,
+      "x": 64,
+      "y": 650
+    },
+    {
+      "label": "DEMO · 65 W sample",
+      "startSeconds": 9.3,
+      "x": 64,
+      "y": 870
+    }
+  ]
+}

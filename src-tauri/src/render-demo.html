@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Lemo Studio render job</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #08090d; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+    </style>
+  </head>
+  <body>
+    <canvas id="frame"></canvas>
+    <script type="module">
+      const canvas = document.querySelector('#frame');
+      const context = canvas.getContext('2d', { alpha: false });
+      let data;
+      let images;
+
+      const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+      const ease = (value) => {
+        const t = clamp(value, 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+
+      function drawWrappedText(text, x, y, maxWidth, lineHeight) {
+        const words = text.split(/\s+/).filter(Boolean);
+        const lines = [];
+        let line = '';
+        for (const word of words) {
+          const next = line ? `${line} ${word}` : word;
+          if (line && context.measureText(next).width > maxWidth) {
+            lines.push(line);
+            line = word;
+          } else {
+            line = next;
+          }
+        }
+        if (line) lines.push(line);
+        lines.slice(0, 4).forEach((item, index) => {
+          context.fillText(item, x, y + index * lineHeight, maxWidth);
+        });
+      }
+
+      function drawScene(scene, progress, alpha = 1) {
+        const width = canvas.width;
+        const height = canvas.height;
+        context.save();
+        context.globalAlpha = alpha;
+        context.fillStyle = '#08090d';
+        context.fillRect(0, 0, width, height);
+
+        const image = images.get(scene.image);
+        const fit = Math.max(width / image.width, height / image.height);
+        let scale = fit;
+        let offsetX = 0;
+        let offsetY = 0;
+        if (scene.cameraMovement === 'zoom') {
+          scale *= 1 + 0.12 * ease(progress);
+        } else if (scene.cameraMovement === 'pan') {
+          scale *= 1.08;
+          offsetX = (ease(progress) - 0.5) * width * 0.08;
+          offsetY = (0.5 - ease(progress)) * height * 0.025;
+        }
+        const imageWidth = image.width * scale;
+        const imageHeight = image.height * scale;
+        context.drawImage(
+          image,
+          (width - imageWidth) / 2 + offsetX,
+          (height - imageHeight) / 2 + offsetY,
+          imageWidth,
+          imageHeight,
+        );
+
+        const shade = context.createLinearGradient(0, height * 0.43, 0, height);
+        shade.addColorStop(0, 'rgba(5, 7, 12, 0)');
+        shade.addColorStop(1, 'rgba(5, 7, 12, 0.88)');
+        context.fillStyle = shade;
+        context.fillRect(0, 0, width, height);
+
+        const inset = width * 0.09;
+        context.textAlign = 'left';
+        context.textBaseline = 'alphabetic';
+        context.fillStyle = '#f0d7b6';
+        context.font = `600 ${Math.round(width * 0.034)}px Arial, sans-serif`;
+        context.fillText(data.productName, inset, height * 0.78, width - inset * 2);
+        context.fillStyle = '#fffaf2';
+        context.font = `600 ${Math.round(width * 0.055)}px Arial, sans-serif`;
+        drawWrappedText(scene.onScreenText || scene.title, inset, height * 0.85, width - inset * 2, height * 0.065);
+        context.restore();
+      }
+
+      function render(time) {
+        const t = clamp(time, 0, data.durationSeconds - 0.001);
+        let cursor = 0;
+        let index = 0;
+        for (; index < data.scenes.length - 1; index += 1) {
+          if (t < cursor + data.scenes[index].duration) break;
+          cursor += data.scenes[index].duration;
+        }
+        const scene = data.scenes[index];
+        const localTime = t - cursor;
+        const progress = localTime / scene.duration;
+        const transitionLength = Math.min(0.55, scene.duration * 0.2);
+        if (index > 0 && scene.transition !== 'cut' && localTime < transitionLength) {
+          const amount = ease(localTime / transitionLength);
+          if (scene.transition === 'fade') {
+            context.fillStyle = '#08090d';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            drawScene(scene, progress, amount);
+          } else {
+            drawScene(data.scenes[index - 1], 1, 1 - amount);
+            drawScene(scene, progress, amount);
+          }
+        } else {
+          drawScene(scene, progress);
+        }
+      }
+
+      async function load() {
+        const response = await fetch('./render.json');
+        if (!response.ok) throw new Error(`Could not load render data (${response.status}).`);
+        data = await response.json();
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        images = new Map();
+        await Promise.all([...new Set(data.scenes.map((scene) => scene.image))].map(async (src) => {
+          const image = new Image();
+          image.src = `./${src}`;
+          await image.decode();
+          images.set(src, image);
+        }));
+        window.DUR = data.durationSeconds;
+        window.render = render;
+        window.READY = true;
+      }
+
+      load().catch((error) => {
+        console.error(error);
+        throw error;
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=720, initial-scale=1">
+    <title>Product Feature Showcase</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { width: 100vw; height: 100vh; margin: 0; overflow: hidden; background: #111417; }
+      svg { display: block; width: 100vw; height: 100vh; }
+    </style>
+  </head>
+  <body>
+    <svg id="stage" xmlns="http://www.w3.org/2000/svg" width="720" height="1280" viewBox="0 0 720 1280"></svg>
+    <script>
+      (() => {
+        const stage = document.getElementById('stage')
+        const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value))
+        const smooth = value => {
+          const progress = clamp(value)
+          return progress * progress * (3 - 2 * progress)
+        }
+        const escapeXml = value => String(value).replace(/[&<>"']/g, character => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+        })[character])
+        const text = (value, x, y, size, color, weight = 500, anchor = 'start', opacity = 1, spacing = 0) =>
+          `<text x="${x}" y="${y}" fill="${color}" font-family="Arial, sans-serif" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" opacity="${opacity}" letter-spacing="${spacing}">${escapeXml(value)}</text>`
+        const wrap = (value, maxChars) => {
+          const words = String(value).split(/\s+/)
+          const lines = []
+          let line = ''
+          for (const word of words) {
+            const candidate = line ? `${line} ${word}` : word
+            if (line && candidate.length > maxChars) {
+              lines.push(line)
+              line = word
+            } else {
+              line = candidate
+            }
+          }
+          if (line) lines.push(line)
+          return lines
+        }
+        const block = (value, x, y, size, color, maxChars, lineHeight, weight = 500) =>
+          `<text x="${x}" y="${y}" fill="${color}" font-family="Arial, sans-serif" font-size="${size}" font-weight="${weight}">${wrap(value, maxChars).map((line, index) => `<tspan x="${x}" dy="${index === 0 ? 0 : lineHeight}">${escapeXml(line)}</tspan>`).join('')}</text>`
+
+        const renderProductionFrame = (scene, time) => {
+          const { canvas, scenes, visualDirection, product, totalFrames } = scene
+          const { width, height, fps } = canvas
+          stage.setAttribute('width', width)
+          stage.setAttribute('height', height)
+          stage.setAttribute('viewBox', `0 0 ${width} ${height}`)
+          const frame = Math.min(totalFrames - 1, Math.max(0, Math.floor(time * fps)))
+          const sceneIndex = scenes.findIndex(item => frame >= item.startFrame && frame < item.endFrame)
+          const active = scenes[Math.max(0, sceneIndex)]
+          const sceneFrames = active.endFrame - active.startFrame
+          const localProgress = clamp((frame - active.startFrame) / Math.max(1, sceneFrames))
+          const transitionFrames = Math.min(Math.max(1, Math.round(fps * 0.45)), Math.max(1, sceneFrames))
+          const transitionStyle = active.transition === 'cut'
+            ? visualDirection.transitionStyle
+            : active.transition
+          let transitionOpacity = 1
+          let transitionX = 0
+          if (transitionStyle === 'fade') transitionOpacity = smooth(localProgress * sceneFrames / transitionFrames)
+          if (transitionStyle === 'slide-left') {
+            transitionX = width * 0.055 * (1 - smooth(localProgress * sceneFrames / transitionFrames))
+          }
+          if (transitionStyle === 'slide-right') {
+            transitionX = -width * 0.055 * (1 - smooth(localProgress * sceneFrames / transitionFrames))
+          }
+          const isLastScene = sceneIndex === scenes.length - 1
+          if (isLastScene && localProgress > 1 - transitionFrames / sceneFrames) {
+            transitionOpacity *= 1 - smooth((localProgress - (1 - transitionFrames / sceneFrames)) / (transitionFrames / sceneFrames))
+          }
+
+          let cameraScale = 1
+          let cameraX = 0
+          if (visualDirection.cameraBehavior === 'slow-push') cameraScale = 1 + 0.045 * localProgress
+          if (visualDirection.cameraBehavior === 'pan-left') cameraX = -width * 0.018 * localProgress
+          if (visualDirection.cameraBehavior === 'pan-right') cameraX = width * 0.018 * localProgress
+          const cameraTransform = `translate(${cameraX} 0) translate(${width / 2} ${height / 2}) scale(${cameraScale}) translate(${-width / 2} ${-height / 2})`
+
+          const palette = visualDirection.paletteDetails
+          const typography = visualDirection.typographyDetails
+          const fontFamily = escapeXml(typography.fontFamily || 'Arial')
+          const weight = typography.weight === 'regular' ? 400
+            : typography.weight === 'medium' ? 500
+              : typography.weight === 'semibold' ? 600 : 700
+          const casing = typography.casing === 'uppercase' ? 'uppercase'
+            : typography.casing === 'title' ? 'capitalize' : 'none'
+          const titleSize = Math.max(30, Math.round(width * 0.061))
+          const bodySize = Math.max(16, Math.round(width * 0.026))
+          const left = width * 0.075
+          const right = width * 0.925
+          const image = `<image href="./${escapeXml(active.imageAsset)}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" style="filter: contrast(${visualDirection.contrast === 'high' ? 1.12 : visualDirection.contrast === 'low' ? 0.94 : 1})"/>`
+          const preset = visualDirection.animationPreset
+          const callouts = active.callouts.map((item, index) => {
+            const start = item.animation.startFrame
+            const entranceEnd = item.animation.endFrame
+            const entranceDuration = Math.max(1, entranceEnd - start)
+            const exitDuration = Math.min(Math.max(1, Math.round(fps * 0.4)), Math.max(0, active.endFrame - entranceEnd))
+            const exitStart = active.endFrame - exitDuration
+            const exitProgress = exitDuration > 0 ? clamp((frame - exitStart) / exitDuration) : Number(frame >= active.endFrame)
+            const opacity = frame >= start && frame < active.endFrame ? 1 - exitProgress : 0
+            const progress = clamp((frame - start) / entranceDuration)
+            const segment = (value, from, to) => clamp((value - from) / (to - from))
+            const lineProgress = segment(progress, 0.2, 0.75)
+            const labelProgress = segment(progress, 0.75, 1)
+            const focusOpacity = progress === 0 ? 0 : progress < 0.1 ? segment(progress, 0, 0.1) : 1
+            const pulseProgress = segment(progress, 0.1, 0.2)
+            const pulseOpacity = progress >= 0.1 && progress < 0.2 ? 1 - pulseProgress : 0
+            const points = item.path.length > 1 ? item.path : [item.anchor, item.lineEnd]
+            const pathData = points.map((point, pointIndex) =>
+              `${pointIndex === 0 ? 'M' : 'L'} ${point.x * width} ${point.y * height}`,
+            ).join(' ')
+            const strokeWidth = Math.max(1.4, width * 0.002)
+            const focusRadius = Math.max(3, width * 0.006)
+            const labelX = item.label.x * width
+            const labelY = item.label.y * height
+            const labelWidth = item.label.width * width
+            const labelHeight = item.label.height * height
+            const maskId = `callout-mask-${sceneIndex}-${index}`
+            const dash = preset === 'scanner-pulse' ? '0.035 0.02'
+              : preset === 'energy-draw' ? '0.12 0.025'
+                : preset === 'data-panel' ? '0.08 0.03' : 'none'
+            const glow = preset === 'scanner-pulse' || preset === 'energy-draw'
+              ? `filter="drop-shadow(0 0 ${strokeWidth * 2}px ${palette.accent})"` : ''
+            const panel = preset === 'data-panel'
+              ? `<rect x="${labelX - strokeWidth * 2}" y="${labelY - strokeWidth * 2}" width="${labelWidth + strokeWidth * 4}" height="${labelHeight + strokeWidth * 4}" rx="${Math.max(3, labelHeight * 0.14)}" fill="${palette.secondary}" fill-opacity="0.14"/>`
+              : ''
+            const pulse = preset === 'scanner-pulse' && pulseOpacity > 0
+              ? `<circle cx="${item.anchor.x * width}" cy="${item.anchor.y * height}" r="${focusRadius * (1 + pulseProgress * 2.5)}" fill="none" opacity="${pulseOpacity}" stroke="${palette.accent}" stroke-width="${strokeWidth}"/>`
+              : ''
+            return `<g opacity="${opacity}">
+              <defs><mask id="${maskId}" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}"><path d="${pathData}" fill="none" pathLength="1" stroke="white" stroke-dasharray="${lineProgress} 1" stroke-linecap="round" stroke-width="${strokeWidth * 3}"/></mask></defs>
+              ${pulse}
+              <path d="${pathData}" fill="none" pathLength="1" mask="url(#${maskId})" stroke="${palette.accent}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash}" ${glow}/>
+              <circle cx="${item.anchor.x * width}" cy="${item.anchor.y * height}" r="${focusRadius}" fill="${palette.accent}" opacity="${focusOpacity}"/>
+              <g opacity="${labelProgress}" transform="translate(0 ${(1 - labelProgress) * labelHeight * 0.3})">
+                ${panel}
+                <rect x="${labelX}" y="${labelY}" width="${labelWidth}" height="${labelHeight}" rx="${Math.max(3, labelHeight * 0.12)}" fill="${palette.primary}" fill-opacity="0.94" stroke="${palette.accent}" stroke-width="${strokeWidth}"/>
+                <text x="${labelX + labelWidth / 2}" y="${labelY + labelHeight / 2}" dominant-baseline="middle" text-anchor="middle" fill="${palette.secondary}" font-family="${fontFamily}, sans-serif" font-size="${Math.max(14, Math.min(28, labelHeight * 0.4))}" font-weight="${weight}" textLength="${Math.max(1, labelWidth - strokeWidth * 8)}" lengthAdjust="spacingAndGlyphs" style="text-transform:${casing};letter-spacing:${typography.casing === 'uppercase' ? '0.04em' : 'normal'}">${escapeXml(item.text)}</text>
+              </g>
+            </g>`
+          }).join('')
+
+          const lighting = {
+            'neutral-studio': ['#101820', 0.05],
+            'cool-industrial': ['#12607c', 0.11],
+            'warm-editorial': ['#b25b25', 0.1],
+            dramatic: ['#050914', 0.2],
+          }[visualDirection.lightingMood] || ['#101820', 0.05]
+          const lightingOpacity = visualDirection.contrast === 'high' ? lighting[1] + 0.05
+            : visualDirection.contrast === 'low' ? Math.max(0.025, lighting[1] - 0.025) : lighting[1]
+          const titleLines = wrap(active.title, Math.max(12, Math.floor(width / (titleSize * 0.64))))
+          const titleMarkup = titleLines.map((line, index) =>
+            `<tspan x="${left}" dy="${index === 0 ? 0 : titleSize * 1.12}">${escapeXml(line)}</tspan>`,
+          ).join('')
+          const descriptionLines = wrap(active.description, Math.max(24, Math.floor(width / (bodySize * 0.58)))).slice(0, 3)
+          const descriptionMarkup = descriptionLines.map((line, index) =>
+            `<tspan x="${left}" dy="${index === 0 ? 0 : bodySize * 1.35}">${escapeXml(line)}</tspan>`,
+          ).join('')
+          const detailY = height * 0.82
+          const content = `<g transform="${cameraTransform}">${image}${callouts}</g>
+            <rect width="${width}" height="${height}" fill="${lighting[0]}" fill-opacity="${lightingOpacity}"/>
+            <rect x="${left - width * 0.025}" y="${height * 0.045}" width="${width - (left - width * 0.025) * 2}" height="${height * 0.2}" rx="${width * 0.018}" fill="${palette.primary}" fill-opacity="0.82" stroke="${palette.secondary}" stroke-opacity="0.24"/>
+            <text x="${left}" y="${height * 0.085}" fill="${palette.secondary}" font-family="${fontFamily}, sans-serif" font-size="${bodySize * 0.72}" font-weight="${weight}" letter-spacing="1.6">${escapeXml(`${visualDirection.style} · ${visualDirection.mood} · ${active.phase.toUpperCase()}`)}</text>
+            <text x="${left}" y="${height * 0.14}" fill="${palette.secondary}" font-family="${fontFamily}, sans-serif" font-size="${titleSize}" font-weight="${weight}" style="text-transform:${casing}">${titleMarkup}</text>
+            <text x="${left}" y="${height * 0.19 + (titleLines.length - 1) * titleSize * 1.12}" fill="${palette.secondary}" fill-opacity="0.9" font-family="${fontFamily}, sans-serif" font-size="${bodySize}" font-weight="400">${descriptionMarkup}</text>
+            <rect x="${left - width * 0.025}" y="${detailY}" width="${width - (left - width * 0.025) * 2}" height="${height * 0.12}" rx="${width * 0.018}" fill="${palette.primary}" fill-opacity="0.86" stroke="${palette.accent}" stroke-opacity="0.65"/>
+            <text x="${left}" y="${detailY + height * 0.052}" fill="${palette.secondary}" font-family="${fontFamily}, sans-serif" font-size="${bodySize * 1.12}" font-weight="${weight}" style="text-transform:${casing}">${escapeXml(product.name)}</text>
+            <text x="${left}" y="${detailY + height * 0.092}" fill="${palette.secondary}" fill-opacity="0.76" font-family="${fontFamily}, sans-serif" font-size="${bodySize * 0.78}" font-weight="400">${escapeXml(product.category)}</text>
+            <text x="${right}" y="${height * 0.965}" text-anchor="end" fill="${palette.secondary}" fill-opacity="0.72" font-family="${fontFamily}, sans-serif" font-size="${bodySize * 0.7}">${(frame / fps).toFixed(2)}s / ${scene.durationSeconds.toFixed(2)}s</text>`
+          stage.innerHTML = `<rect width="${width}" height="${height}" fill="${palette.primary}"/><g opacity="${transitionOpacity}" transform="translate(${transitionX} 0)">${content}</g>`
+        }
+
+        window.renderFrame = (scene, time) => {
+          if (scene.kind === 'production-specification') {
+            renderProductionFrame(scene, time)
+            return
+          }
+          const { canvas, durationSeconds, timings, text: copy, palette, layout, product, callouts, features } = scene
+          const openingProgress = smooth(time / timings.openingEndSeconds)
+          const inOpening = 1 - smooth((time - timings.openingEndSeconds + 0.2) / 0.5)
+          const calloutPhase = smooth((time - timings.openingEndSeconds) / 0.45) * (1 - smooth((time - timings.calloutsEndSeconds + 0.15) / 0.45))
+          const featurePhase = smooth((time - timings.calloutsEndSeconds + 0.15) / 0.45) * (1 - smooth((time - timings.featuresEndSeconds + 0.15) / 0.45))
+          const closingPhase = smooth((time - timings.featuresEndSeconds) / 0.5)
+          const zoom = product.zoomFrom + (product.zoomTo - product.zoomFrom) * openingProgress
+          const imageWidth = product.width * zoom
+          const imageHeight = product.height * zoom
+          const imageX = product.x - imageWidth / 2
+          const imageY = product.y - imageHeight / 2
+          const grid = Array.from({ length: 10 }, (_, index) => {
+            const x = index * 80
+            return `<path d="M${x} 0V1280" stroke="${palette.text}" stroke-opacity="0.035" stroke-width="1"/>`
+          }).join('') + Array.from({ length: 17 }, (_, index) => {
+            const y = index * 80
+            return `<path d="M0 ${y}H720" stroke="${palette.text}" stroke-opacity="0.035" stroke-width="1"/>`
+          }).join('')
+          const calloutMarkup = callouts.map((item, index) => {
+            const reveal = smooth((time - item.startSeconds) / 0.55) * calloutPhase
+            const labelAnchor = item.labelAnchor === 'end' ? 'end' : 'start'
+            const labelShift = item.labelAnchor === 'end' ? -10 : 10
+            return `<g opacity="${reveal}">
+              <path d="M${item.fromX} ${item.fromY} L${item.toX} ${item.toY}" fill="none" stroke="${index === 0 ? palette.accent : palette.secondaryAccent}" stroke-width="2.5" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${1 - reveal}"/>
+              <circle cx="${item.toX}" cy="${item.toY}" r="${7 + reveal * 3}" fill="${palette.background}" stroke="${index === 0 ? palette.accent : palette.secondaryAccent}" stroke-width="2.5"/>
+              <circle cx="${item.toX}" cy="${item.toY}" r="2.5" fill="${palette.text}"/>
+              ${text(item.label, item.labelX + labelShift, item.labelY, 17, palette.text, 600, labelAnchor)}
+            </g>`
+          }).join('')
+          const featureMarkup = features.map((item, index) => {
+            const reveal = smooth((time - item.startSeconds) / 0.35) * featurePhase
+            const cardX = item.x
+            const cardY = item.y
+            return `<g opacity="${reveal}" transform="translate(0 ${12 * (1 - reveal)})">
+              <rect x="${cardX}" y="${cardY}" width="592" height="136" rx="14" fill="${palette.panel}" stroke="${palette.text}" stroke-opacity="0.14"/>
+              <text x="${cardX + 26}" y="${cardY + 45}" fill="${palette.accent}" font-family="Arial, sans-serif" font-size="14" font-weight="700" letter-spacing="2">0${index + 1}</text>
+              ${block(item.label, cardX + 26, cardY + 88, 27, palette.text, 35, 32, 600)}
+              <path d="M${cardX + 520} ${cardY + 68}h34" stroke="${palette.secondaryAccent}" stroke-width="2"/>
+              <path d="M${cardX + 544} ${cardY + 58}l10 10-10 10" fill="none" stroke="${palette.secondaryAccent}" stroke-width="2"/>
+            </g>`
+          }).join('')
+          const productOpacity = Math.max(0.24, 1 - featurePhase * 0.45)
+          const background = `<rect width="${canvas.width}" height="${canvas.height}" fill="${palette.background}"/>
+            <path d="M460 -100h440L260 1380H-180z" fill="${palette.accent}" opacity="0.035"/>
+            ${grid}
+            <circle cx="360" cy="530" r="290" fill="${palette.accent}" opacity="0.045"/>`
+          const productArtwork = `<image href="./processor-demo.svg" x="${imageX}" y="${imageY}" width="${imageWidth}" height="${imageHeight}" opacity="${productOpacity}" preserveAspectRatio="xMidYMid meet"/>`
+          const intro = `<g opacity="${inOpening}">
+            ${text(copy.kicker, layout.headerX, layout.headerY, 14, palette.secondaryAccent, 700, 'start', 1, 2.4)}
+            ${block(copy.headline, layout.headlineX, layout.headlineY, 42, palette.text, 30, 48, 600)}
+            ${text(copy.productName, 360, 1030, 17, palette.text, 600, 'middle', 0.92, 3)}
+          </g>`
+          const featureHeading = `<g opacity="${featurePhase}">
+            ${text(copy.featureHeading, layout.featureHeadingX, layout.featureHeadingY, 32, palette.text, 600)}
+            ${text(copy.productName, 664, layout.featureHeadingY, 13, palette.secondaryAccent, 700, 'end', 1, 2)}
+          </g>`
+          const closing = `<g opacity="${closingPhase}">
+            ${text(copy.kicker, layout.headerX, layout.headerY, 14, palette.secondaryAccent, 700, 'start', 1, 2.4)}
+            ${block(copy.closingLine, layout.closingLineX, layout.closingLineY, 36, palette.text, 29, 42, 600)}
+            <rect x="${layout.callToActionX}" y="${layout.callToActionY - 48}" width="260" height="60" rx="9" fill="${palette.accent}"/>
+            ${text(copy.callToAction, layout.callToActionX + 20, layout.callToActionY - 10, 19, palette.background, 700)}
+            ${text(copy.productName, 664, 1140, 18, palette.text, 600, 'end', 1, 3)}
+          </g>`
+          const disclaimer = text(copy.disclaimer, layout.disclaimerX, layout.disclaimerY, 12, palette.muted, 600, 'start', 0.85, 1.2)
+          const footer = text(`${Math.min(durationSeconds, time).toFixed(2)}s  /  ${durationSeconds.toFixed(2)}s`, 664, 1230, 12, palette.muted, 500, 'end', 0.7, 0.5)
+
+          stage.innerHTML = `${background}${productArtwork}${intro}<g opacity="${calloutPhase}">${calloutMarkup}</g>${featureHeading}${featureMarkup}${closing}${disclaimer}${footer}`
+        }
+      })()
+    </script>
+  </body>
+</html>
