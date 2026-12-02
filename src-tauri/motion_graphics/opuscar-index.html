@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Lemo Studio Production Render</title>
+    <style>
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #111417; }
+      iframe { display: block; width: 100vw; height: 100vh; border: 0; }
+    </style>
+  </head>
+  <body>
+    <script>
+      (async () => {
+        const [sceneResponse, narrationResponse] = await Promise.all([
+          fetch('./scene.json'),
+          fetch('./narration.json'),
+        ])
+        if (!sceneResponse.ok || !narrationResponse.ok) {
+          throw new Error('Could not load the saved production render inputs.')
+        }
+        const scene = await sceneResponse.json()
+        const narration = await narrationResponse.json()
+        const frame = document.createElement('iframe')
+        const loaded = new Promise((resolve, reject) => {
+          frame.addEventListener('load', resolve, { once: true })
+          frame.addEventListener('error', () => reject(new Error('Could not load the production scene renderer.')), { once: true })
+        })
+        frame.src = './render.html'
+        document.body.append(frame)
+        await loaded
+
+        const renderer = frame.contentWindow
+        if (!renderer || typeof renderer.renderFrame !== 'function') {
+          throw new Error('The production scene renderer does not expose renderFrame.')
+        }
+        await Promise.all(scene.scenes.map(async (item) => {
+          const image = new Image()
+          image.src = new URL(item.imageAsset, document.baseURI).href
+          await image.decode()
+        }))
+        await Promise.all([document.fonts.ready, renderer.document.fonts.ready])
+
+        window.DUR = scene.durationSeconds
+        window.EV = narration.map((cue) => ({
+          t: cue.startFrame / scene.canvas.fps,
+          type: 'narration',
+          sceneId: cue.sceneId,
+          text: cue.text,
+        }))
+        window.render = (time) => renderer.renderFrame(
+          scene,
+          Math.max(0, Math.min(scene.durationSeconds, time)),
+        )
+        window.render(0)
+        window.READY = true
+      })().catch((error) => {
+        console.error('[Lemo Studio Opuscar adapter]', error)
+        throw error
+      })
+    </script>
+  </body>
+</html>

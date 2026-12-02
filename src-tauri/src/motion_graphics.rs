@@ -3,6 +3,7 @@ use crate::production_render::{
     validate_document as validate_production_document,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const DEMO_SCENE: &str = include_str!("../motion_graphics/demo-scene.json");
 const RENDER_HTML: &str = include_str!("../motion_graphics/render.html");
+const OPUSCAR_INDEX_HTML: &str = include_str!("../motion_graphics/opuscar-index.html");
 const PROCESSOR_SVG: &str = include_str!("../motion_graphics/processor-demo.svg");
 const RENDER_SCRIPT: &str = include_str!("../motion_graphics/render.mjs");
 
@@ -132,6 +134,15 @@ pub struct MotionGraphicsRenderResult {
     pub duration_seconds: f64,
     pub codec: String,
     pub created_at: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OpuscarNarrationCue {
+    pub scene_id: String,
+    pub start_frame: u32,
+    pub end_frame: u32,
+    pub text: String,
 }
 
 pub fn demo_scene() -> Result<MotionGraphicsScene, String> {
@@ -341,6 +352,42 @@ pub fn render_production(
     result
 }
 
+pub fn render_production_with_opuscar(
+    document: &ProductionRenderDocument,
+    assets: &[ProductionRenderAsset],
+    narration: &[OpuscarNarrationCue],
+    engine_root: &Path,
+    path: Option<&std::ffi::OsStr>,
+    output_root: &Path,
+    mut report_progress: impl FnMut(u32, u32),
+) -> Result<MotionGraphicsRenderResult, String> {
+    validate_production_document(document, assets)?;
+    validate_opuscar_narration(document, narration)?;
+    fs::create_dir_all(output_root).map_err(|error| {
+        format!("Could not create the motion graphics output directory: {error}")
+    })?;
+
+    let render_directory = create_render_directory(output_root)?;
+    let result = render_production_with_opuscar_into_directory(
+        document,
+        assets,
+        narration,
+        engine_root,
+        path,
+        &render_directory,
+        &mut report_progress,
+    );
+    if let Err(error) = result {
+        if render_directory.exists() {
+            fs::remove_dir_all(&render_directory).map_err(|cleanup_error| {
+                format!("{error}; could not clean the failed production render: {cleanup_error}")
+            })?;
+        }
+        return Err(error);
+    }
+    result
+}
+
 fn render_into_directory(
     scene: &MotionGraphicsScene,
     engine_root: &Path,
@@ -402,6 +449,89 @@ fn render_production_into_directory(
     render_directory: &Path,
     report_progress: &mut impl FnMut(u32, u32),
 ) -> Result<MotionGraphicsRenderResult, String> {
+    let scene_path = prepare_production_render_inputs(document, assets, render_directory)?;
+    run_render_script(
+        engine_root,
+        playwright_package,
+        path,
+        render_directory,
+        &scene_path,
+        document.canvas.fps,
+        document.total_frames,
+        document.duration_seconds,
+        report_progress,
+    )?;
+    validate_mp4(
+        &render_directory.join("video.mp4"),
+        document.canvas.width,
+        document.canvas.height,
+        document.canvas.fps,
+        document.duration_seconds,
+        document.total_frames,
+        path,
+    )?;
+    render_result(
+        render_directory,
+        document.canvas.width,
+        document.canvas.height,
+        document.canvas.fps,
+        document.duration_seconds,
+    )
+}
+
+fn render_production_with_opuscar_into_directory(
+    document: &ProductionRenderDocument,
+    assets: &[ProductionRenderAsset],
+    narration: &[OpuscarNarrationCue],
+    engine_root: &Path,
+    path: Option<&std::ffi::OsStr>,
+    render_directory: &Path,
+    report_progress: &mut impl FnMut(u32, u32),
+) -> Result<MotionGraphicsRenderResult, String> {
+    prepare_production_render_inputs(document, assets, render_directory)?;
+    let narration_json = serde_json::to_vec_pretty(narration)
+        .map_err(|error| format!("Could not serialize production narration cues: {error}"))?;
+    fs::write(render_directory.join("narration.json"), narration_json)
+        .map_err(|error| format!("Could not save production narration cues: {error}"))?;
+    fs::write(
+        render_directory.join("index.html"),
+        OPUSCAR_INDEX_HTML,
+    )
+    .map_err(|error| format!("Could not prepare the Lemo-Opuscar page adapter: {error}"))?;
+
+    run_opuscar_video(
+        engine_root,
+        path,
+        render_directory,
+        document.canvas.width,
+        document.canvas.height,
+        document.canvas.fps,
+        document.total_frames,
+        report_progress,
+    )?;
+    validate_mp4(
+        &render_directory.join("video.mp4"),
+        document.canvas.width,
+        document.canvas.height,
+        document.canvas.fps,
+        document.duration_seconds,
+        document.total_frames,
+        path,
+    )?;
+    render_result(
+        render_directory,
+        document.canvas.width,
+        document.canvas.height,
+        document.canvas.fps,
+        document.duration_seconds,
+    )
+}
+
+fn prepare_production_render_inputs(
+    document: &ProductionRenderDocument,
+    assets: &[ProductionRenderAsset],
+    render_directory: &Path,
+) -> Result<PathBuf, String> {
     let scene_path = render_directory.join("scene.json");
     fs::write(
         &scene_path,
@@ -433,33 +563,136 @@ fn render_production_into_directory(
             format!("Could not copy required project image to the render folder: {error}")
         })?;
     }
-    run_render_script(
-        engine_root,
-        playwright_package,
-        path,
-        render_directory,
-        &scene_path,
-        document.canvas.fps,
-        document.total_frames,
-        document.duration_seconds,
-        report_progress,
-    )?;
-    validate_mp4(
-        &render_directory.join("video.mp4"),
-        document.canvas.width,
-        document.canvas.height,
-        document.canvas.fps,
-        document.duration_seconds,
-        document.total_frames,
-        path,
-    )?;
-    render_result(
-        render_directory,
-        document.canvas.width,
-        document.canvas.height,
-        document.canvas.fps,
-        document.duration_seconds,
+    Ok(scene_path)
+}
+
+fn validate_opuscar_narration(
+    document: &ProductionRenderDocument,
+    narration: &[OpuscarNarrationCue],
+) -> Result<(), String> {
+    for cue in narration {
+        let Some(scene) = document.scenes.iter().find(|scene| scene.id == cue.scene_id) else {
+            return Err("A narration cue refers to a scene outside the approved storyboard.".to_string());
+        };
+        if cue.text.trim().is_empty()
+            || cue.start_frame != scene.start_frame
+            || cue.end_frame != scene.end_frame
+        {
+            return Err("A narration cue does not match its approved scene timing.".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn run_opuscar_video(
+    engine_root: &Path,
+    path: Option<&std::ffi::OsStr>,
+    render_directory: &Path,
+    width: u16,
+    height: u16,
+    fps: u16,
+    total_frames: u32,
+    report_progress: &mut impl FnMut(u32, u32),
+) -> Result<(), String> {
+    let script_path = engine_root.join("core").join("render").join("video.mjs");
+    let output_path = render_directory.join("video.mp4");
+    let size = format!("{width}x{height}");
+    let arguments = [
+        script_path.as_os_str().to_owned(),
+        render_directory.as_os_str().to_owned(),
+        "--fps".into(),
+        fps.to_string().into(),
+        "--workers".into(),
+        "1".into(),
+        "--size".into(),
+        size.clone().into(),
+        "--out".into(),
+        output_path.as_os_str().to_owned(),
+    ];
+    let invocation = serde_json::json!({
+        "executable": "node",
+        "arguments": arguments.iter().map(|argument| argument.to_string_lossy()).collect::<Vec<_>>(),
+    });
+    fs::write(
+        render_directory.join("engine-invocation.json"),
+        serde_json::to_vec_pretty(&invocation)
+            .map_err(|error| format!("Could not serialize the Lemo-Opuscar invocation: {error}"))?,
     )
+    .map_err(|error| format!("Could not record the Lemo-Opuscar invocation: {error}"))?;
+
+    let mut command = Command::new("node");
+    command
+        .args(&arguments)
+        .current_dir(engine_root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
+    let mut child = command.spawn().map_err(|error| {
+        format!("Could not start Lemo-Opuscar core/render/video.mjs with Node.js: {error}")
+    })?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Could not capture Lemo-Opuscar render progress.".to_string())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "Could not capture Lemo-Opuscar diagnostics.".to_string())?;
+    let stderr_reader = thread::spawn(move || {
+        let mut tail = VecDeque::new();
+        for line in BufReader::new(stderr).lines() {
+            let line =
+                line.map_err(|error| format!("Could not read Lemo-Opuscar diagnostics: {error}"))?;
+            tail.push_back(line);
+            if tail.len() > 80 {
+                tail.pop_front();
+            }
+        }
+        Ok::<String, String>(tail.into_iter().collect::<Vec<_>>().join("\n"))
+    });
+
+    let mut stdout_tail = VecDeque::new();
+    for line in BufReader::new(stdout).lines() {
+        let line = match line {
+            Ok(line) => line,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Could not read Lemo-Opuscar progress: {error}"));
+            }
+        };
+        stdout_tail.push_back(line.clone());
+        if stdout_tail.len() > 40 {
+            stdout_tail.pop_front();
+        }
+        if let Some((current, _)) = parse_opuscar_progress(&line) {
+            report_progress(current, total_frames);
+        } else if line.starts_with("done ") {
+            report_progress(total_frames, total_frames);
+        }
+    }
+    let status = child
+        .wait()
+        .map_err(|error| format!("Could not wait for Lemo-Opuscar to finish: {error}"))?;
+    let diagnostics = stderr_reader
+        .join()
+        .map_err(|_| "The Lemo-Opuscar diagnostics reader stopped unexpectedly.".to_string())??;
+    if !status.success() {
+        let stdout = stdout_tail.into_iter().collect::<Vec<_>>().join("\n");
+        let detail = [diagnostics.trim(), stdout.trim()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(if detail.is_empty() {
+            format!("Lemo-Opuscar video.mjs failed with {status}.")
+        } else {
+            format!("Lemo-Opuscar video.mjs failed with {status}:\n{detail}")
+        });
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -726,6 +959,16 @@ fn parse_progress(line: &str) -> Option<(u32, u32)> {
     (total > 0 && current <= total).then_some((current, total))
 }
 
+fn parse_opuscar_progress(line: &str) -> Option<(u32, u32)> {
+    if !line.starts_with('w') {
+        return None;
+    }
+    let (current, total) = line.split_whitespace().nth(1)?.split_once('/')?;
+    let current = current.parse().ok()?;
+    let total = total.parse().ok()?;
+    (total > 0 && current <= total).then_some((current, total))
+}
+
 fn parse_frame_rate(value: Option<&serde_json::Value>) -> Option<f64> {
     let value = value?.as_str()?;
     let (numerator, denominator) = value.split_once('/')?;
@@ -769,8 +1012,8 @@ fn is_hex_color(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        MotionGraphicsScene, demo_scene, parse_frame_rate, parse_progress, validate_mp4_metadata,
-        validate_scene,
+        MotionGraphicsScene, OPUSCAR_INDEX_HTML, demo_scene, parse_frame_rate,
+        parse_opuscar_progress, parse_progress, validate_mp4_metadata, validate_scene,
     };
     use serde_json::json;
 
@@ -825,6 +1068,16 @@ mod tests {
         assert_eq!(parse_progress("done"), None);
         assert_eq!(parse_frame_rate(Some(&json!("24/1"))), Some(24.0));
         assert_eq!(parse_frame_rate(Some(&json!("0/0"))), None);
+    }
+
+    #[test]
+    fn parses_opuscar_progress_and_uses_its_documented_page_contract() {
+        assert_eq!(parse_opuscar_progress("w0 60/360 5s"), Some((60, 360)));
+        assert_eq!(parse_opuscar_progress("w0 361/360 5s"), None);
+        assert_eq!(parse_opuscar_progress("done video.mp4 360 frames 14s"), None);
+        assert!(OPUSCAR_INDEX_HTML.contains("window.READY = true"));
+        assert!(OPUSCAR_INDEX_HTML.contains("window.DUR = scene.durationSeconds"));
+        assert!(OPUSCAR_INDEX_HTML.contains("window.render = (time)"));
     }
 
     #[test]

@@ -88,6 +88,8 @@ export interface MotionGraphicsRenderProgress {
   message: string
 }
 
+export type ProductionRenderEngine = 'opuscar' | 'phase6f-fallback'
+
 export type MotionGraphicsAspectRatio = '9:16' | '16:9' | '1:1'
 export type AnimationComplexity = 'low' | 'medium' | 'high'
 
@@ -217,11 +219,13 @@ export function renderMotionGraphicsVideo(
 export function renderProductionSpecificationVideo(
   projectId: number,
   expectedUpdatedAtUnixMs: number,
+  renderer: ProductionRenderEngine,
   settings: CinematicRenderSettings,
 ) {
   return invoke<MotionGraphicsRenderResult>('render_production_specification_video', {
     projectId,
     expectedUpdatedAtUnixMs,
+    renderer,
     enginePath: settings.enginePath,
     ffmpegDirectory: settings.ffmpegDirectory,
   })

@@ -16,6 +16,7 @@ import {
   type MotionGraphicsAspectRatio,
   type MotionGraphicsRenderProgress,
   type MotionGraphicsRenderResult,
+  type ProductionRenderEngine,
   type ProductionSpecificationRenderRecord,
 } from '../lib/motionGraphics'
 import { getCinematicRenderSettings } from '../lib/cinematicRenderer'
@@ -988,7 +989,7 @@ export function ProductionSpecificationPage() {
     }
   }
 
-  async function renderSpecification() {
+  async function renderSpecification(renderer: ProductionRenderEngine = 'opuscar') {
     if (!specification || !project) return
     if (!savedSpecificationIsCurrent || validationStatus !== 'valid') {
       setOperationError('Save and validate the current production specification before rendering.')
@@ -1012,13 +1013,16 @@ export function ProductionSpecificationPage() {
       const result = await renderProductionSpecificationVideo(
         project.id,
         specification.metadata.updatedAtUnixMs,
+        renderer,
         getCinematicRenderSettings(),
       )
       setRenderResult(result)
       setRenderResultProjectId(project.id)
       setRenderedSpecificationSignature(JSON.stringify(specification))
       setRenderRecoveryStatus('available')
-      setNotice('Production MP4 rendered and passed FFprobe and full-decode validation.')
+      setNotice(renderer === 'opuscar'
+        ? 'Lemo-Opuscar MP4 rendered and passed FFprobe and full-decode validation.'
+        : 'Phase 6F fallback MP4 rendered and passed FFprobe and full-decode validation.')
     } catch (cause) {
       setRenderRecoveryStatus('error')
       setOperationError(cause instanceof Error ? cause.message : String(cause))
@@ -1944,10 +1948,18 @@ export function ProductionSpecificationPage() {
             <button
               className="button button-primary"
               disabled={!desktop || !project || !savedSpecificationIsCurrent || validationStatus !== 'valid' || saving || loadingSpecification || rendering || Boolean(factsParse.error)}
-              onClick={() => void renderSpecification()}
+              onClick={() => void renderSpecification('opuscar')}
               type="button"
             >
-              <Clapperboard size={14} /> {rendering ? 'Rendering…' : 'Render MP4'}
+              <Clapperboard size={14} /> {rendering ? 'Rendering…' : 'Render MP4 · Lemo-Opuscar'}
+            </button>
+            <button
+              className="button button-secondary"
+              disabled={!desktop || !project || !savedSpecificationIsCurrent || validationStatus !== 'valid' || saving || loadingSpecification || rendering || Boolean(factsParse.error)}
+              onClick={() => void renderSpecification('phase6f-fallback')}
+              type="button"
+            >
+              {rendering ? 'Rendering…' : 'Phase 6F fallback'}
             </button>
           </div>
           </section>

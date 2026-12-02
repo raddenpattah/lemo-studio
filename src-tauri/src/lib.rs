@@ -1684,8 +1684,17 @@ fn validate_renderer_paths(
 fn validate_production_renderer_paths(
     engine_path: &str,
     ffmpeg_directory: &str,
+    fallback_root: &Path,
+    require_engine_playwright: bool,
 ) -> Result<(PathBuf, Option<std::ffi::OsString>), String> {
-    validate_renderer_paths_with_runtime(engine_path, ffmpeg_directory, false)
+    if require_engine_playwright {
+        validate_renderer_paths_with_runtime(engine_path, ffmpeg_directory, true)
+    } else {
+        Ok((
+            fallback_root.to_path_buf(),
+            configured_ffmpeg_search_path(ffmpeg_directory)?,
+        ))
+    }
 }
 
 fn validate_renderer_paths_with_runtime(
@@ -1728,9 +1737,15 @@ fn validate_renderer_paths_with_runtime(
         }
     }
 
+    Ok((engine_root, configured_ffmpeg_search_path(ffmpeg_directory)?))
+}
+
+fn configured_ffmpeg_search_path(
+    ffmpeg_directory: &str,
+) -> Result<Option<std::ffi::OsString>, String> {
     let ffmpeg_directory = ffmpeg_directory.trim();
     if ffmpeg_directory.is_empty() {
-        return Ok((engine_root, None));
+        return Ok(None);
     }
     let ffmpeg_directory = PathBuf::from(ffmpeg_directory)
         .canonicalize()
@@ -1752,7 +1767,7 @@ fn validate_renderer_paths_with_runtime(
     paths.extend(std::env::split_paths(&current_path));
     let path = std::env::join_paths(paths)
         .map_err(|error| format!("Could not prepare the FFmpeg search path: {error}"))?;
-    Ok((engine_root, Some(path)))
+    Ok(Some(path))
 }
 
 fn verify_renderer_dependencies(
@@ -3240,20 +3255,28 @@ async fn render_production_specification_video(
     renders: State<'_, RenderManager>,
     project_id: i64,
     expected_updated_at_unix_ms: u64,
+    renderer: String,
     engine_path: String,
     ffmpeg_directory: String,
 ) -> Result<motion_graphics::MotionGraphicsRenderResult, String> {
     if project_id <= 0 {
         return Err("The selected project has an invalid ID.".to_string());
     }
+    let use_opuscar = match renderer.as_str() {
+        "opuscar" => true,
+        "phase6f-fallback" => false,
+        _ => return Err("Choose Lemo-Opuscar or the Phase 6F fallback renderer.".to_string()),
+    };
     let active_render = renders.claim()?;
-    let specification = {
+    let (specification, treatment) = {
         let connection = store
             .0
             .lock()
             .map_err(|error| format!("Project storage is unavailable: {error}"))?;
-        production_specification::get_in(&connection, project_id)?
-            .ok_or_else(|| "This project has no saved production specification.".to_string())?
+        let specification = production_specification::get_in(&connection, project_id)?
+            .ok_or_else(|| "This project has no saved production specification.".to_string())?;
+        let treatment = creative_treatment::get_in(&connection, project_id)?;
+        (specification, treatment)
     };
     if specification.project.project_id != project_id {
         return Err(
@@ -3274,6 +3297,7 @@ async fn render_production_specification_video(
     let studio_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .ok_or_else(|| "Could not locate the Lemo Studio project directory.".to_string())?;
+    let fallback_root = studio_root.to_path_buf();
     let playwright_package = studio_root
         .join("node_modules")
         .join("playwright-core")
@@ -3290,34 +3314,72 @@ async fn render_production_specification_video(
             specification.video_format.total_frames,
             "Checking saved production data and preparing managed project images…",
         );
-        let (engine_root, path) =
-            validate_production_renderer_paths(&engine_path, &ffmpeg_directory)?;
-        verify_production_renderer_dependencies(path.as_deref(), false, &playwright_package)?;
+        let (engine_root, path) = validate_production_renderer_paths(
+            &engine_path,
+            &ffmpeg_directory,
+            &fallback_root,
+            use_opuscar,
+        )?;
+        let renderer_playwright_package = if use_opuscar {
+            engine_root
+                .join("node_modules")
+                .join("playwright-core")
+                .join("package.json")
+        } else {
+            playwright_package
+        };
+        verify_production_renderer_dependencies(
+            path.as_deref(),
+            false,
+            &renderer_playwright_package,
+        )?;
         let (document, assets) = production_render::adapt(&specification, &app_data)?;
+        let narration = approved_treatment_narration_cues(treatment, &specification)?;
         emit_motion_graphics_progress(
             &render_app,
             "rendering",
             0,
             document.total_frames,
-            "Rendering the approved production specification…",
-        );
-        motion_graphics::render_production(
-            &document,
-            &assets,
-            &engine_root,
-            &playwright_package,
-            path.as_deref(),
-            &worker_render_root,
-            |current_frame, total_frames| {
-                emit_motion_graphics_progress(
-                    &render_app,
-                    "rendering",
-                    current_frame,
-                    total_frames,
-                    "Rendering deterministic scene frames and encoding H.264…",
-                );
+            if use_opuscar {
+                "Rendering the approved production specification with Lemo-Opuscar…"
+            } else {
+                "Rendering the approved production specification with the Phase 6F fallback…"
             },
-        )
+        );
+        let mut report_progress = |current_frame, total_frames| {
+            emit_motion_graphics_progress(
+                &render_app,
+                "rendering",
+                current_frame,
+                total_frames,
+                if use_opuscar {
+                    "Lemo-Opuscar is rendering scene frames and encoding H.264…"
+                } else {
+                    "Phase 6F is rendering scene frames and encoding H.264…"
+                },
+            );
+        };
+        if use_opuscar {
+            motion_graphics::render_production_with_opuscar(
+                &document,
+                &assets,
+                &narration,
+                &engine_root,
+                path.as_deref(),
+                &worker_render_root,
+                &mut report_progress,
+            )
+        } else {
+            motion_graphics::render_production(
+                &document,
+                &assets,
+                &engine_root,
+                &renderer_playwright_package,
+                path.as_deref(),
+                &worker_render_root,
+                &mut report_progress,
+            )
+        }
     })
     .await
     .map_err(|error| format!("The production render worker stopped unexpectedly: {error}"))?;
@@ -3338,7 +3400,11 @@ async fn render_production_specification_video(
                 "complete",
                 total_frames,
                 total_frames,
-                "Production MP4 passed FFprobe and full-decode validation.",
+                if use_opuscar {
+                    "Lemo-Opuscar production MP4 passed FFprobe and full-decode validation."
+                } else {
+                    "Phase 6F fallback MP4 passed FFprobe and full-decode validation."
+                },
             );
             Ok(render)
         }
@@ -3347,6 +3413,54 @@ async fn render_production_specification_video(
             Err(error)
         }
     }
+}
+
+fn approved_treatment_narration_cues(
+    treatment: Option<creative_treatment::CreativeTreatment>,
+    specification: &production_specification::ProductionSpecification,
+) -> Result<Vec<motion_graphics::OpuscarNarrationCue>, String> {
+    let Some(treatment) = treatment else {
+        return Ok(Vec::new());
+    };
+    if treatment.status != creative_treatment::TreatmentStatus::Approved
+        || treatment.approved_specification_updated_at_unix_ms
+            != Some(specification.metadata.updated_at_unix_ms)
+    {
+        return Ok(Vec::new());
+    }
+    creative_treatment::validate_for_specification(&treatment, specification)?;
+    treatment
+        .scenes
+        .iter()
+        .filter(|scene| !scene.narration_text.trim().is_empty())
+        .map(|scene| {
+            let saved_scene = specification
+                .storyboard
+                .iter()
+                .find(|saved_scene| saved_scene.id == scene.id)
+                .ok_or_else(|| {
+                    format!(
+                        "Approved narration refers to missing storyboard scene “{}”.",
+                        scene.title
+                    )
+                })?;
+            if scene.order != saved_scene.order
+                || scene.start_frame != saved_scene.start_frame
+                || scene.end_frame != saved_scene.end_frame
+            {
+                return Err(format!(
+                    "Approved narration timing for “{}” does not match the saved storyboard.",
+                    scene.title
+                ));
+            }
+            Ok(motion_graphics::OpuscarNarrationCue {
+                scene_id: scene.id.clone(),
+                start_frame: scene.start_frame,
+                end_frame: scene.end_frame,
+                text: scene.narration_text.clone(),
+            })
+        })
+        .collect()
 }
 
 #[tauri::command]
