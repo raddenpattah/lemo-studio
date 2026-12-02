@@ -2762,7 +2762,7 @@ fn save_production_specification(
         }
         save_production_specification_image_in(&asset_root, project_id, image, &bytes)?;
     }
-    let connection = store
+    let mut connection = store
         .0
         .lock()
         .map_err(|error| format!("Project storage is unavailable: {error}"))?;

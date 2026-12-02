@@ -28,7 +28,7 @@ pub enum CapabilityStatus {
     Unsupported,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderCapability {
     pub instruction: String,
@@ -44,7 +44,7 @@ pub struct CreativeAssetSlot {
     pub asset_id: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CreativeTreatmentScene {
     pub id: String,
@@ -868,7 +868,25 @@ mod tests {
 
     #[test]
     fn converts_supported_scene_instructions_and_preserves_unsupported_notes() {
-        let specification = specification();
+        let connection = Connection::open_in_memory().expect("open database");
+        connection
+            .execute_batch(
+                "CREATE TABLE production_specifications (
+                    project_id INTEGER PRIMARY KEY,
+                    schema_version INTEGER NOT NULL,
+                    data_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT ''
+                );",
+            )
+            .expect("create specification table");
+
+        let specification = crate::production_specification::save_in(
+            &connection,
+            7,
+            &specification(),
+        )
+        .expect("save specification");
+
         let mut treatment = from_specification(&specification).expect("create treatment");
         treatment.acknowledge_non_rendered_instructions = true;
         treatment.scenes[0].camera_direction = crate::production_specification::CameraBehavior::SlowPush;
