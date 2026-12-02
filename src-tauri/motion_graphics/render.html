@@ -75,9 +75,10 @@
 
           let cameraScale = 1
           let cameraX = 0
-          if (visualDirection.cameraBehavior === 'slow-push') cameraScale = 1 + 0.045 * localProgress
-          if (visualDirection.cameraBehavior === 'pan-left') cameraX = -width * 0.018 * localProgress
-          if (visualDirection.cameraBehavior === 'pan-right') cameraX = width * 0.018 * localProgress
+          const cameraBehavior = active.cameraBehavior || visualDirection.cameraBehavior
+          if (cameraBehavior === 'slow-push') cameraScale = 1 + 0.045 * localProgress
+          if (cameraBehavior === 'pan-left') cameraX = -width * 0.018 * localProgress
+          if (cameraBehavior === 'pan-right') cameraX = width * 0.018 * localProgress
           const cameraTransform = `translate(${cameraX} 0) translate(${width / 2} ${height / 2}) scale(${cameraScale}) translate(${-width / 2} ${-height / 2})`
 
           const palette = visualDirection.paletteDetails

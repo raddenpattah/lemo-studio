@@ -9,7 +9,7 @@
     "lint": "oxlint src tests",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test:animation": "node --test tests/calloutAnimation.test.mjs tests/productionPreview.test.mjs",
+    "test:animation": "node --test tests/calloutAnimation.test.mjs tests/productionPreview.test.mjs tests/affiliateProductionAdapter.test.mjs tests/creativeTreatment.test.mjs",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {

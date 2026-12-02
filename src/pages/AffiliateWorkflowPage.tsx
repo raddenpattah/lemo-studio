@@ -16,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -24,6 +25,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useProjects } from '../context/useProjects'
 import { generateDemoScript, generateDemoStoryboard } from '../lib/affiliateGenerator'
+import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
+import {
+  adaptAffiliateWorkflowToProductionSpecification,
+  createAffiliateSpecificationRequest,
+  createAffiliateTimelineRequest,
+  extractAffiliatePhotoBase64,
+} from '../lib/affiliateProductionAdapter'
 import {
   getCinematicRenderSettings,
   getLatestAffiliateRender,
@@ -37,6 +45,14 @@ import {
   readAffiliatePhoto,
   saveAffiliateWorkflow,
 } from '../lib/affiliateStore'
+import {
+  generateLocalProductionSpecification,
+  getProductionSpecification,
+  saveProductionSpecification,
+  validateProductionSpecification,
+  type ProductionSpecificationImageUpload,
+  type SpecificationImageDraft,
+} from '../lib/productionSpecification'
 import {
   affiliateStages,
   emptyAffiliateWorkflow,
@@ -193,6 +209,12 @@ export function AffiliateWorkflowPage() {
   const [rendering, setRendering] = useState(false)
   const [renderProgress, setRenderProgress] = useState<AffiliateRenderProgress | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
+  const [productionSpecificationState, setProductionSpecificationState] = useState<{
+    projectId: number
+    status: 'available' | 'missing' | 'error'
+    error?: string
+  } | null>(null)
+  const [creatingProductionSpecification, setCreatingProductionSpecification] = useState(false)
   const [renderResult, setRenderResult] = useState<AffiliateRenderResult | null>(null)
   const [previewDiagnostics, setPreviewDiagnostics] = useState<PreviewDiagnostics | null>(null)
   const [openingRenderFolder, setOpeningRenderFolder] = useState(false)
@@ -225,6 +247,14 @@ export function AffiliateWorkflowPage() {
     () => projects.find((item) => item.id === currentProjectId),
     [currentProjectId, projects],
   )
+  const productionSpecificationStatus = !desktop || !currentProjectId
+    ? 'missing'
+    : productionSpecificationState?.projectId === currentProjectId
+      ? productionSpecificationState.status
+      : 'loading'
+  const productionSpecificationError = productionSpecificationState?.projectId === currentProjectId
+    ? productionSpecificationState.error ?? null
+    : null
 
   useEffect(() => {
     if (!desktop) {
@@ -293,6 +323,33 @@ export function AffiliateWorkflowPage() {
       .catch((cause) => {
         if (!disposed) {
           setRenderError(cause instanceof Error ? cause.message : String(cause))
+        }
+      })
+    return () => {
+      disposed = true
+    }
+  }, [currentProjectId, desktop])
+
+  useEffect(() => {
+    if (!desktop || !currentProjectId) return
+
+    let disposed = false
+    void getProductionSpecification(currentProjectId)
+      .then((specification) => {
+        if (!disposed) {
+          setProductionSpecificationState({
+            projectId: currentProjectId,
+            status: specification ? 'available' : 'missing',
+          })
+        }
+      })
+      .catch((cause) => {
+        if (!disposed) {
+          setProductionSpecificationState({
+            projectId: currentProjectId,
+            status: 'error',
+            error: cause instanceof Error ? cause.message : String(cause),
+          })
         }
       })
     return () => {
@@ -677,6 +734,132 @@ export function AffiliateWorkflowPage() {
       setRenderError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setOpeningRenderFolder(false)
+    }
+  }
+
+  async function openProductionSpecificationReview() {
+    if (!currentProjectId || !project || project.productionType !== 'affiliate') {
+      if (currentProjectId) {
+        setProductionSpecificationState({
+          projectId: currentProjectId,
+          status: 'missing',
+          error: 'Save and open an existing Affiliate project before creating a Production Specification.',
+        })
+      }
+      return
+    }
+
+    const projectId = currentProjectId
+    setCreatingProductionSpecification(true)
+    try {
+      if (!await persist('preview')) return
+
+      const savedWorkflow = await getAffiliateWorkflow(projectId)
+      if (!savedWorkflow) {
+        throw new Error('Save the Affiliate storyboard before opening Production Specification review.')
+      }
+
+      const existing = await getProductionSpecification(projectId)
+      if (existing) {
+        if (existing.project.projectId !== projectId) {
+          throw new Error('The saved Production Specification belongs to a different project and was not opened.')
+        }
+        setProductionSpecificationState({ projectId, status: 'available' })
+        navigate(`/projects/${projectId}/specification`)
+        return
+      }
+
+      const timelineRequest = createAffiliateTimelineRequest(savedWorkflow)
+      if (!savedWorkflow.photos.length) {
+        throw new Error('Add at least one saved product photo before creating a Production Specification.')
+      }
+
+      const drafts: SpecificationImageDraft[] = []
+      const uploads: ProductionSpecificationImageUpload[] = []
+      for (const photo of savedWorkflow.photos) {
+        const dataUrl = await readAffiliatePhoto(projectId, photo.id)
+        const base64Data = extractAffiliatePhotoBase64(photo, dataUrl)
+        const image = new Image()
+        image.src = dataUrl
+        try {
+          await image.decode()
+        } catch {
+          throw new Error(`Saved product photo “${photo.fileName}” could not be decoded for local composition analysis.`)
+        }
+        const width = image.naturalWidth
+        const height = image.naturalHeight
+        if (!width || !height || width * height > 100_000_000) {
+          throw new Error(`Saved product photo “${photo.fileName}” has invalid dimensions or exceeds 100 megapixels.`)
+        }
+
+        const sampleWidth = Math.max(8, Math.round(96 * width / Math.max(width, height)))
+        const sampleHeight = Math.max(8, Math.round(96 * height / Math.max(width, height)))
+        const canvas = document.createElement('canvas')
+        canvas.width = sampleWidth
+        canvas.height = sampleHeight
+        const context = canvas.getContext('2d', { willReadFrequently: true })
+        if (!context) throw new Error('The local image-analysis canvas is unavailable.')
+        context.drawImage(image, 0, 0, sampleWidth, sampleHeight)
+        const request: CompositionAnalysisRequest = {
+          sourceWidth: width,
+          sourceHeight: height,
+          targetAspectRatio: savedWorkflow.product.aspectRatio,
+          sampleWidth,
+          sampleHeight,
+          rgbaSamples: Array.from(context.getImageData(0, 0, sampleWidth, sampleHeight).data),
+          calloutCount: 0,
+        }
+        const analysis = await analyzeComposition(request)
+        const selected = analysis.candidates[0]
+        if (!selected) {
+          throw new Error(`Saved product photo “${photo.fileName}” has no usable composition candidate.`)
+        }
+        const reference = {
+          id: photo.id,
+          fileName: photo.fileName,
+          contentType: photo.contentType,
+          width,
+          height,
+        }
+        drafts.push({
+          reference,
+          composition: {
+            imageId: photo.id,
+            analysis,
+            selectedCandidateId: selected.id,
+            selectedTextPosition: selected.textPosition,
+          },
+        })
+        uploads.push({
+          imageId: photo.id,
+          contentType: photo.contentType,
+          base64Data,
+        })
+      }
+
+      const request = createAffiliateSpecificationRequest(project, savedWorkflow, drafts)
+      const generated = await generateLocalProductionSpecification(request)
+      if (generated.project.projectId !== projectId) {
+        throw new Error('The generated Production Specification does not belong to this Affiliate project.')
+      }
+      const timeline = await buildSmartTimeline(timelineRequest)
+      const specification = adaptAffiliateWorkflowToProductionSpecification(
+        generated,
+        savedWorkflow,
+        timeline,
+      )
+      await validateProductionSpecification(specification)
+      await saveProductionSpecification(projectId, specification, uploads)
+      setProductionSpecificationState({ projectId, status: 'available' })
+      navigate(`/projects/${projectId}/specification`)
+    } catch (cause) {
+      setProductionSpecificationState({
+        projectId,
+        status: 'missing',
+        error: cause instanceof Error ? cause.message : String(cause),
+      })
+    } finally {
+      setCreatingProductionSpecification(false)
     }
   }
 
@@ -1235,6 +1418,7 @@ export function AffiliateWorkflowPage() {
           </div>
 
           {renderError && <StatusNotice message={renderError} />}
+          {productionSpecificationError && <StatusNotice message={productionSpecificationError} />}
 
           <div className="affiliate-render-specs">
             <span><strong>1080 × 1920</strong><small>Portrait · 9:16</small></span>
@@ -1350,6 +1534,26 @@ export function AffiliateWorkflowPage() {
 
           <div className="affiliate-render-actions">
             <button
+              className="button button-secondary"
+              disabled={
+                !desktop
+                || saving
+                || loadingWorkflow
+                || creatingProductionSpecification
+                || productionSpecificationStatus === 'loading'
+                || productionSpecificationStatus === 'error'
+                || !workflow.scenes.length
+              }
+              onClick={() => void openProductionSpecificationReview()}
+              type="button"
+            >
+              {creatingProductionSpecification
+                ? <><span className="loading-spinner" /> Preparing review…</>
+                : <><Sparkles size={15} /> {productionSpecificationStatus === 'available'
+                  ? 'Open saved Production Specification'
+                  : 'Review & render with Motion Graphics'}</>}
+            </button>
+            <button
               className="button button-primary"
               disabled={rendering || saving || !workflow.scenes.length}
               onClick={() => void renderVideo()}
@@ -1359,6 +1563,9 @@ export function AffiliateWorkflowPage() {
             </button>
             <Link className="button button-secondary" to="/settings">Configure engine</Link>
           </div>
+          <p className="affiliate-audio-mix-note">
+            The Motion Graphics review path copies the saved Affiliate photos and storyboard into this project’s Production Specification. The existing Affiliate render remains unchanged; its selected voice-over and music are not included in the Phase 6F render path.
+          </p>
 
           {renderProgress && (
             <div className={`affiliate-render-status phase-${renderProgress.phase}`} role="status" aria-live="polite">

@@ -287,6 +287,8 @@ pub struct StoryboardScene {
     pub title: String,
     pub description: String,
     pub description_origin: String,
+    #[serde(default)]
+    pub camera_behavior: Option<CameraBehavior>,
     pub transition: String,
     pub start_frame: u32,
     pub end_frame: u32,
@@ -553,6 +555,7 @@ pub fn generate_local(
                 title: title.clone(),
                 description: description.clone(),
                 description_origin: "generated-suggestion".to_string(),
+                camera_behavior: None,
                 transition: if phase == "closing" {
                     "fade-out".to_string()
                 } else {
@@ -1469,7 +1472,7 @@ fn selected_candidate_by_id<'a>(
         .find(|candidate| candidate.id == candidate_id)
 }
 
-fn update_callout_timings(composition: &mut ImageComposition, timeline: &SmartTimeline) {
+pub(crate) fn update_callout_timings(composition: &mut ImageComposition, timeline: &SmartTimeline) {
     let detail_id = format!("scene-detail-{}", composition.image_id);
     let Some(scene) = timeline
         .scenes
@@ -1581,7 +1584,7 @@ mod tests {
         AnimationPreset, AudioDirection, CameraBehavior, CompositionSelection,
         GenerateSpecificationRequest, PaletteDetails, ProductImageReference, ProductInformation,
         ProviderFailure, ProviderFailureCode, SceneTransitionStyle,
-        StructuredSpecificationProvider, StructuredSpecificationRequest, TextCasing,
+        StructuredSpecificationProvider, StructuredSpecificationRequest, StoryboardScene, TextCasing,
         TypographyWeight, VerifiedSpecification, VideoFormat, VisualDirection,
         callout_entrance_window, direct_visual_direction, generate_local, generate_with_provider,
         get_in, resequence, save_in, validate_specification,
@@ -1797,6 +1800,27 @@ mod tests {
         let mut invalid = generate_local(&request("9:16", 15, 1)).unwrap();
         invalid.visual_direction.palette_details.accent = "blue".to_string();
         assert!(validate_specification(&invalid).is_err());
+    }
+
+    #[test]
+    fn legacy_storyboard_scene_without_camera_behavior_deserializes() {
+        let legacy = serde_json::json!({
+            "id": "scene-1",
+            "order": 0,
+            "phase": "opening",
+            "imageId": "image-1",
+            "title": "Legacy scene",
+            "description": "Legacy description",
+            "descriptionOrigin": "generated-suggestion",
+            "transition": "cut",
+            "startFrame": 0,
+            "endFrame": 24,
+            "durationFrames": 24,
+            "durationSeconds": 1.0
+        });
+
+        let restored: StoryboardScene = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored.camera_behavior, None);
     }
 
     #[test]

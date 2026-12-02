@@ -1,5 +1,5 @@
 use crate::production_specification::{
-    ProductInformation, ProductionCallout, ProductionSpecification, VisualDirection,
+    CameraBehavior, ProductInformation, ProductionCallout, ProductionSpecification, VisualDirection,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -28,6 +28,7 @@ pub struct ProductionRenderScene {
     pub phase: String,
     pub title: String,
     pub description: String,
+    pub camera_behavior: Option<CameraBehavior>,
     pub transition: String,
     pub start_frame: u32,
     pub end_frame: u32,
@@ -101,6 +102,7 @@ pub fn document_for_specification(
                 phase: scene.phase.clone(),
                 title: scene.title.clone(),
                 description: scene.description.clone(),
+                camera_behavior: scene.camera_behavior,
                 transition: scene.transition.clone(),
                 start_frame: scene.start_frame,
                 end_frame: scene.end_frame,
@@ -292,7 +294,7 @@ mod tests {
         adapt, document_for_specification, matching_project_specifications, validate_document,
     };
     use crate::production_specification::{
-        AudioDirection, CompositionSelection, GenerateSpecificationRequest, ProductImageReference,
+        AudioDirection, CameraBehavior, CompositionSelection, GenerateSpecificationRequest, ProductImageReference,
         ProductInformation, VerifiedSpecification, VideoFormat, VisualDirection, generate_local,
     };
     use crate::smart_composition::{CompositionRequest, analyze};
@@ -389,6 +391,20 @@ mod tests {
             .expect("resolve managed image");
         fs::create_dir_all(path.parent().expect("image parent")).expect("create image folder");
         fs::write(&path, b"\x89PNG\r\n\x1a\n").expect("write PNG signature fixture");
+    }
+
+    #[test]
+    fn render_document_carries_each_storyboard_camera_behavior() {
+        let mut spec = specification();
+        spec.storyboard[0].camera_behavior = Some(CameraBehavior::SlowPush);
+        spec.storyboard[1].camera_behavior = Some(CameraBehavior::PanLeft);
+        spec.storyboard[2].camera_behavior = Some(CameraBehavior::PanRight);
+
+        let document = document_for_specification(&spec).expect("build render document");
+
+        assert_eq!(document.scenes[0].camera_behavior, Some(CameraBehavior::SlowPush));
+        assert_eq!(document.scenes[1].camera_behavior, Some(CameraBehavior::PanLeft));
+        assert_eq!(document.scenes[2].camera_behavior, Some(CameraBehavior::PanRight));
     }
 
     #[test]

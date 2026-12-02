@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeading } from '../components/PageHeading'
 import { CalloutPreviewPlayer } from '../components/CalloutPreviewPlayer'
+import { CreativeTreatmentEditor } from '../components/CreativeTreatmentEditor'
 import { useProjects } from '../context/useProjects'
 import {
   analyzeComposition,
@@ -36,6 +37,13 @@ import {
   type VideoFormat,
   type VisualDirection,
 } from '../lib/productionSpecification'
+import {
+  approveCreativeTreatment,
+  createCreativeTreatment,
+  getCreativeTreatment,
+  saveCreativeTreatment,
+  type CreativeTreatment,
+} from '../lib/creativeTreatment'
 
 const MAX_UI_IMAGES = 8
 const mediaErrorNames: Record<number, string> = {
@@ -381,6 +389,10 @@ export function ProductionSpecificationPage() {
   const project = projects.find((item) => String(item.id) === activeProjectId)
   const [specification, setSpecification] = useState<ProductionSpecification | null>(null)
   const [savedSpecificationSignature, setSavedSpecificationSignature] = useState<string | null>(null)
+  const [creativeTreatment, setCreativeTreatment] = useState<CreativeTreatment | null>(null)
+  const [savedTreatmentSignature, setSavedTreatmentSignature] = useState<string | null>(null)
+  const [savingTreatment, setSavingTreatment] = useState(false)
+  const [approvingTreatment, setApprovingTreatment] = useState(false)
   const [renderedSpecificationSignature, setRenderedSpecificationSignature] = useState<string | null>(null)
   const [rendering, setRendering] = useState(false)
   const [renderProgress, setRenderProgress] = useState<MotionGraphicsRenderProgress | null>(null)
@@ -431,6 +443,17 @@ export function ProductionSpecificationPage() {
   )
   const savedSpecificationIsCurrent = specificationSignature !== null
     && specificationSignature === savedSpecificationSignature
+  const treatmentSignature = useMemo(
+    () => creativeTreatment ? JSON.stringify(creativeTreatment) : null,
+    [creativeTreatment],
+  )
+  const savedTreatmentIsCurrent = treatmentSignature !== null
+    && treatmentSignature === savedTreatmentSignature
+  const treatmentIsStale = Boolean(
+    creativeTreatment
+    && specification
+    && creativeTreatment.sourceSpecificationUpdatedAtUnixMs !== specification.metadata.updatedAtUnixMs,
+  )
   const renderedSpecificationIsCurrent = specificationSignature !== null
     && specificationSignature === renderedSpecificationSignature
   const renderResultBelongsToCurrentProject = Boolean(
@@ -526,6 +549,8 @@ export function ProductionSpecificationPage() {
   const resetForm = useCallback(() => {
     setSpecification(null)
     setSavedSpecificationSignature(null)
+    setCreativeTreatment(null)
+    setSavedTreatmentSignature(null)
     setRenderedSpecificationSignature(null)
     setRenderResult(null)
     setRenderResultProjectId(null)
@@ -559,6 +584,8 @@ export function ProductionSpecificationPage() {
   const applySpecification = useCallback((value: ProductionSpecification | null, persisted = false) => {
     setSpecification(value)
     setSavedSpecificationSignature(value && persisted ? JSON.stringify(value) : null)
+    setCreativeTreatment(null)
+    setSavedTreatmentSignature(null)
     setRenderedSpecificationSignature(null)
     setRenderResult(null)
     setRenderResultProjectId(null)
@@ -633,8 +660,9 @@ export function ProductionSpecificationPage() {
     void Promise.allSettled([
       getProductionSpecification(projectId),
       getLatestProductionRender(projectId),
+      getCreativeTreatment(projectId),
     ])
-      .then(async ([savedResult, renderResultResult]) => {
+      .then(async ([savedResult, renderResultResult, treatmentResult]) => {
         if (!active) return
         if (savedResult.status === 'rejected') throw savedResult.reason
         setSelectedFiles([])
@@ -646,6 +674,16 @@ export function ProductionSpecificationPage() {
           return
         }
         applySpecification(saved, true)
+        if (treatmentResult.status === 'fulfilled') {
+          setCreativeTreatment(treatmentResult.value)
+          setSavedTreatmentSignature(
+            treatmentResult.value ? JSON.stringify(treatmentResult.value) : null,
+          )
+        } else {
+          setOperationError(treatmentResult.reason instanceof Error
+            ? treatmentResult.reason.message
+            : String(treatmentResult.reason))
+        }
         if (renderResultResult.status === 'fulfilled') {
           applyRestoredRender(projectId, saved, renderResultResult.value)
         } else {
@@ -817,11 +855,74 @@ export function ProductionSpecificationPage() {
       }
       const saved = await saveProductionSpecification(project.id, specification, uploads)
       applySpecification(saved, true)
+      const treatment = await getCreativeTreatment(project.id)
+      setCreativeTreatment(treatment)
+      setSavedTreatmentSignature(treatment ? JSON.stringify(treatment) : null)
       setNotice('Production specification saved to this project.')
     } catch (cause) {
       setOperationError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function createTreatmentFromSavedSpecification() {
+    if (!project || !specification || !savedSpecificationIsCurrent) {
+      setOperationError('Save the current Production Specification before creating its treatment.')
+      return
+    }
+    setOperationError(null)
+    setNotice(null)
+    try {
+      const treatment = await createCreativeTreatment(project.id)
+      setCreativeTreatment(treatment)
+      setSavedTreatmentSignature(null)
+      setNotice('Manual Creative Treatment created from the saved specification. No AI generation was used.')
+    } catch (cause) {
+      setOperationError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  async function saveTreatment() {
+    if (!project || !creativeTreatment) return
+    if (!savedSpecificationIsCurrent || treatmentIsStale) {
+      setOperationError('Save the current Production Specification and refresh this treatment before saving.')
+      return
+    }
+    setSavingTreatment(true)
+    setOperationError(null)
+    setNotice(null)
+    try {
+      const saved = await saveCreativeTreatment(project.id, creativeTreatment)
+      setCreativeTreatment(saved)
+      setSavedTreatmentSignature(JSON.stringify(saved))
+      setNotice('Creative Treatment saved to this project.')
+    } catch (cause) {
+      setOperationError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSavingTreatment(false)
+    }
+  }
+
+  async function approveTreatment() {
+    if (!project || !creativeTreatment) return
+    if (!savedSpecificationIsCurrent || treatmentIsStale || !savedTreatmentIsCurrent) {
+      setOperationError('Save the current Production Specification and Creative Treatment before approval.')
+      return
+    }
+    setApprovingTreatment(true)
+    setOperationError(null)
+    setNotice(null)
+    try {
+      const result = await approveCreativeTreatment(project.id)
+      applySpecification(result.specification, true)
+      setCreativeTreatment(result.treatment)
+      setSavedTreatmentSignature(JSON.stringify(result.treatment))
+      setNotice('Creative Treatment approved and mapped into the saved Production Specification. Validate it before rendering.')
+    } catch (cause) {
+      setOperationError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setApprovingTreatment(false)
     }
   }
 
@@ -844,10 +945,21 @@ export function ProductionSpecificationPage() {
         setOperationError('This project has no saved production specification yet.')
       } else {
         applySpecification(saved, true)
-        const [renderRecordResult, imageRestoreResult] = await Promise.allSettled([
+        const [renderRecordResult, imageRestoreResult, treatmentResult] = await Promise.allSettled([
           getLatestProductionRender(project.id),
           restoreStoredImagePreviews(project.id, saved),
+          getCreativeTreatment(project.id),
         ])
+        if (treatmentResult.status === 'fulfilled') {
+          setCreativeTreatment(treatmentResult.value)
+          setSavedTreatmentSignature(
+            treatmentResult.value ? JSON.stringify(treatmentResult.value) : null,
+          )
+        } else {
+          setOperationError(treatmentResult.reason instanceof Error
+            ? treatmentResult.reason.message
+            : String(treatmentResult.reason))
+        }
         if (renderRecordResult.status === 'fulfilled') {
           applyRestoredRender(project.id, saved, renderRecordResult.value)
         } else {
@@ -1679,9 +1791,48 @@ export function ProductionSpecificationPage() {
 
           </section>
 
-          <section aria-labelledby="review-approval-heading" className="spec-workflow-section">
+          <section aria-labelledby="creative-treatment-workflow-heading" className="spec-workflow-section">
             <div className="spec-workflow-heading">
               <span>03</span>
+              <div>
+                <h2 id="creative-treatment-workflow-heading">Creative Treatment</h2>
+                <p>Persisted shot-list contract and review handoff. This milestone does not provide an AI Director or image generation.</p>
+              </div>
+            </div>
+            {creativeTreatment ? (
+              <CreativeTreatmentEditor
+                approving={approvingTreatment}
+                images={specification.productImages}
+                onApprove={() => void approveTreatment()}
+                onChange={(next) => {
+                  setCreativeTreatment(next)
+                  setSavedTreatmentSignature(null)
+                }}
+                onRefresh={() => void createTreatmentFromSavedSpecification()}
+                onSave={() => void saveTreatment()}
+                saved={savedTreatmentIsCurrent}
+                saving={savingTreatment}
+                stale={!savedSpecificationIsCurrent || treatmentIsStale}
+                treatment={creativeTreatment}
+              />
+            ) : (
+              <section className="motion-graphics-card">
+                <p>A manual treatment can be started from the saved storyboard, image references, and frame timing.</p>
+                <button
+                  className="button button-secondary"
+                  disabled={!savedSpecificationIsCurrent || loadingSpecification}
+                  onClick={() => void createTreatmentFromSavedSpecification()}
+                  type="button"
+                >
+                  <ShieldCheck size={14} /> Create manual treatment from saved specification
+                </button>
+              </section>
+            )}
+          </section>
+
+          <section aria-labelledby="review-approval-heading" className="spec-workflow-section">
+            <div className="spec-workflow-heading">
+              <span>04</span>
               <div>
                 <h2 id="review-approval-heading">Review &amp; Approval</h2>
                 <p>Preview the full timeline, validate the plan, and save it to the project.</p>
@@ -1696,7 +1847,11 @@ export function ProductionSpecificationPage() {
             />
           <section className="motion-graphics-card spec-summary-card">
             <h2>Provenance and render plan</h2>
-            <p><strong>Generator:</strong> {specification.metadata.generationSource === 'local' ? 'Deterministic local generator' : `Provider contract: ${specification.metadata.providerId ?? 'unknown'}`}</p>
+            <p><strong>Generator:</strong> {specification.metadata.generationSource === 'local'
+              ? 'Deterministic local generator'
+              : specification.metadata.generationSource === 'affiliate-workflow-adapter'
+                ? 'Affiliate Workflow adapter'
+                : `Provider contract: ${specification.metadata.providerId ?? 'unknown'}`}</p>
             <p>{specification.generatedSuggestions.join(' ')}</p>
             <p><strong>Render target:</strong> {specification.renderSettings.container.toUpperCase()} · {specification.renderSettings.videoCodec.toUpperCase()} · {specification.videoFormat.width} × {specification.videoFormat.height} · {specification.videoFormat.fps} FPS</p>
             <p className="smart-local-note">The saved specification and project-managed images feed the existing local renderer. No narration or audio is generated.</p>

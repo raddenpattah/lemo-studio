@@ -23,3 +23,5 @@ src-tauri/target
 *.njsproj
 *.sln
 *.sw?
+
+src-tauri/target-phase6d-ui-verify/

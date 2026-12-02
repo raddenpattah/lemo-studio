@@ -17,6 +17,7 @@ pub mod huggingface_wan22;
 pub mod motion_graphics;
 pub mod production_render;
 pub mod production_specification;
+pub mod creative_treatment;
 pub mod smart_composition;
 pub mod smart_timeline;
 pub mod video_generation;
@@ -354,6 +355,12 @@ fn initialize_schema(connection: &Connection) -> rusqlite::Result<()> {
              data_json TEXT NOT NULL,
              updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
          );
+         CREATE TABLE IF NOT EXISTS creative_treatments (
+             project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+             schema_version INTEGER NOT NULL,
+             data_json TEXT NOT NULL,
+             updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now'))
+         );
          ",
     )?;
     ensure_schema_column(connection, "estimated_cost_usd", "REAL")?;
@@ -363,7 +370,7 @@ fn initialize_schema(connection: &Connection) -> rusqlite::Result<()> {
         "cost_approved",
         "INTEGER NOT NULL DEFAULT 0 CHECK (cost_approved IN (0, 1))",
     )?;
-    connection.pragma_update(None, "user_version", 6)
+    connection.pragma_update(None, "user_version", 7)
 }
 
 fn ensure_schema_column(
@@ -2641,7 +2648,7 @@ fn create_project(
     production_type: String,
     description: String,
 ) -> Result<Project, String> {
-    let connection = store
+    let mut connection = store
         .0
         .lock()
         .map_err(|error| format!("Project storage is unavailable: {error}"))?;
@@ -2650,7 +2657,7 @@ fn create_project(
 
 #[tauri::command]
 fn list_projects(store: State<'_, ProjectStore>) -> Result<Vec<Project>, String> {
-    let connection = store
+    let mut connection = store
         .0
         .lock()
         .map_err(|error| format!("Project storage is unavailable: {error}"))?;
@@ -2759,7 +2766,15 @@ fn save_production_specification(
         .0
         .lock()
         .map_err(|error| format!("Project storage is unavailable: {error}"))?;
-    production_specification::save_in(&connection, project_id, &specification)
+    let transaction = connection
+        .transaction()
+        .map_err(|error| format!("Could not begin the specification save: {error}"))?;
+    let saved = production_specification::save_in(&transaction, project_id, &specification)?;
+    creative_treatment::invalidate_approval_in(&transaction, project_id)?;
+    transaction
+        .commit()
+        .map_err(|error| format!("Could not finish saving the specification: {error}"))?;
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -2802,6 +2817,150 @@ fn get_production_specification(
         .lock()
         .map_err(|error| format!("Project storage is unavailable: {error}"))?;
     production_specification::get_in(&connection, project_id)
+}
+
+#[tauri::command]
+fn create_creative_treatment(
+    store: State<'_, ProjectStore>,
+    project_id: i64,
+) -> Result<creative_treatment::CreativeTreatment, String> {
+    let connection = store
+        .0
+        .lock()
+        .map_err(|error| format!("Project storage is unavailable: {error}"))?;
+    let specification = production_specification::get_in(&connection, project_id)?
+        .ok_or_else(|| "Save a Production Specification before creating a treatment.".to_string())?;
+    creative_treatment::from_specification(&specification)
+}
+
+#[tauri::command]
+fn get_creative_treatment(
+    store: State<'_, ProjectStore>,
+    project_id: i64,
+) -> Result<Option<creative_treatment::CreativeTreatment>, String> {
+    let connection = store
+        .0
+        .lock()
+        .map_err(|error| format!("Project storage is unavailable: {error}"))?;
+    creative_treatment::get_in(&connection, project_id)
+}
+
+fn validate_creative_treatment_assets(
+    asset_root: &Path,
+    treatment: &creative_treatment::CreativeTreatment,
+    specification: &production_specification::ProductionSpecification,
+) -> Result<(), String> {
+    let mut validated_ids = HashSet::new();
+    for scene in &treatment.scenes {
+        for slot in &scene.asset_slots {
+            if !validated_ids.insert(slot.asset_id.as_str()) {
+                continue;
+            }
+            let image = specification
+                .product_images
+                .iter()
+                .find(|image| image.id == slot.asset_id)
+                .ok_or_else(|| {
+                    format!(
+                        "Asset “{}” in scene “{}” is not a managed image in this project.",
+                        slot.asset_id, scene.title
+                    )
+                })?;
+            let path = production_specification_image_path(
+                asset_root,
+                treatment.project_id,
+                image,
+            )?;
+            let metadata = fs::symlink_metadata(&path).map_err(|error| {
+                format!(
+                    "Managed image “{}” is unavailable: {error}",
+                    image.file_name
+                )
+            })?;
+            if !metadata.file_type().is_file()
+                || metadata.len() == 0
+                || metadata.len() > MAX_PRODUCTION_IMAGE_BYTES as u64
+            {
+                return Err(format!(
+                    "Managed image “{}” is missing, invalid, or exceeds 25 MB.",
+                    image.file_name
+                ));
+            }
+            let bytes = fs::read(&path).map_err(|error| {
+                format!("Could not read managed image “{}”: {error}", image.file_name)
+            })?;
+            if !image_has_expected_format(&bytes, &image.content_type) {
+                return Err(format!(
+                    "Managed image “{}” is damaged or has the wrong format.",
+                    image.file_name
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn save_creative_treatment(
+    app: AppHandle,
+    store: State<'_, ProjectStore>,
+    project_id: i64,
+    treatment: creative_treatment::CreativeTreatment,
+) -> Result<creative_treatment::CreativeTreatment, String> {
+    let asset_root = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Could not locate local project storage: {error}"))?;
+    let connection = store
+        .0
+        .lock()
+        .map_err(|error| format!("Project storage is unavailable: {error}"))?;
+    let specification = production_specification::get_in(&connection, project_id)?
+        .ok_or_else(|| "Save a Production Specification before saving its treatment.".to_string())?;
+    creative_treatment::validate_for_specification(&treatment, &specification)?;
+    validate_creative_treatment_assets(&asset_root, &treatment, &specification)?;
+    creative_treatment::save_in(&connection, project_id, &treatment, &specification)
+}
+
+#[tauri::command]
+fn approve_creative_treatment(
+    app: AppHandle,
+    store: State<'_, ProjectStore>,
+    project_id: i64,
+) -> Result<creative_treatment::TreatmentApprovalResult, String> {
+    let asset_root = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Could not locate local project storage: {error}"))?;
+    let mut connection = store
+        .0
+        .lock()
+        .map_err(|error| format!("Project storage is unavailable: {error}"))?;
+    let transaction = connection
+        .transaction()
+        .map_err(|error| format!("Could not begin treatment approval: {error}"))?;
+    let treatment = creative_treatment::get_in(&transaction, project_id)?
+        .ok_or_else(|| "Save a Creative Treatment before approving it.".to_string())?;
+    let specification = production_specification::get_in(&transaction, project_id)?
+        .ok_or_else(|| "The project has no saved Production Specification.".to_string())?;
+    creative_treatment::validate_for_specification(&treatment, &specification)?;
+    validate_creative_treatment_assets(&asset_root, &treatment, &specification)?;
+    let converted =
+        creative_treatment::convert_to_specification(&treatment, &specification)?;
+    let saved_specification =
+        production_specification::save_in(&transaction, project_id, &converted)?;
+    let approved = creative_treatment::approve_in(
+        &transaction,
+        &treatment,
+        saved_specification.metadata.updated_at_unix_ms,
+    )?;
+    transaction
+        .commit()
+        .map_err(|error| format!("Could not finish treatment approval: {error}"))?;
+    Ok(creative_treatment::TreatmentApprovalResult {
+        treatment: approved,
+        specification: saved_specification,
+    })
 }
 
 #[tauri::command]
@@ -3536,6 +3695,10 @@ pub fn run() {
             save_production_specification,
             read_production_specification_image,
             get_production_specification,
+            create_creative_treatment,
+            get_creative_treatment,
+            save_creative_treatment,
+            approve_creative_treatment,
             get_latest_production_render,
             get_affiliate_workflow,
             save_affiliate_workflow,
@@ -3832,7 +3995,7 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version");
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         let audio_table_exists: bool = connection
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_audio_assets')",
@@ -3857,6 +4020,14 @@ mod tests {
             )
             .expect("check production specification migration");
         assert!(specification_table_exists);
+        let treatment_table_exists: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'creative_treatments')",
+                [],
+                |row| row.get(0),
+            )
+            .expect("check Creative Treatment migration");
+        assert!(treatment_table_exists);
     }
 
     #[test]
@@ -3864,7 +4035,7 @@ mod tests {
         let connection = Connection::open_in_memory().expect("open version-five database");
         connection
             .execute_batch(
-                // The v5 tables include cost columns; v6 adds production_specifications.
+                // The v5 tables include cost columns; v6 adds specifications and v7 treatments.
                 "CREATE TABLE projects (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL,
@@ -3921,7 +4092,7 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read upgraded schema version");
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         let table_exists_after: bool = connection
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table'
@@ -3931,6 +4102,15 @@ mod tests {
             )
             .expect("check v6 specification table");
         assert!(table_exists_after);
+        let treatment_table_exists: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table'
+                 AND name = 'creative_treatments')",
+                [],
+                |row| row.get(0),
+            )
+            .expect("check v7 treatment table");
+        assert!(treatment_table_exists);
 
         let project: (String, String) = connection
             .query_row(
@@ -4045,7 +4225,7 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read upgraded schema version");
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
     }
 
     #[test]
