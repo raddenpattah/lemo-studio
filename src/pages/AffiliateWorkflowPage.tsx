@@ -27,9 +27,13 @@ import { useProjects } from '../context/useProjects'
 import { generateDemoScript, generateDemoStoryboard } from '../lib/affiliateGenerator'
 import {
   generateBriefWithGemini,
+  generateNarrationSpeech,
   generateScriptWithGemini,
   generateStoryboardWithGemini,
+  getTtsVoice,
   hasGeminiApiKey,
+  saveTtsVoice,
+  ttsVoiceOptions,
 } from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
 import {
@@ -212,6 +216,9 @@ export function AffiliateWorkflowPage() {
   const [audioError, setAudioError] = useState<string | null>(null)
   const [sceneError, setSceneError] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
+  const [ttsVoice, setTtsVoice] = useState<string>(() => getTtsVoice())
+  const [generatingTts, setGeneratingTts] = useState(false)
+  const [ttsMessage, setTtsMessage] = useState<string | null>(null)
   const [generationNote, setGenerationNote] = useState<string | null>(null)
   const geminiReady = hasGeminiApiKey()
   const [previewIndex, setPreviewIndex] = useState(0)
@@ -528,7 +535,11 @@ export function AffiliateWorkflowPage() {
     setSaveMessage(null)
   }
 
-  async function persist(targetStage: AffiliateStage, nextWorkflow = workflow): Promise<boolean> {
+  async function persist(
+    targetStage: AffiliateStage,
+    nextWorkflow = workflow,
+    extraAudioUploads?: Record<string, File>,
+  ): Promise<boolean> {
     if (!desktop) {
       setError(browserOnlyMessage)
       return false
@@ -568,12 +579,13 @@ export function AffiliateWorkflowPage() {
           }
         }),
       )
+      const allAudioUploads = { ...audioUploads, ...extraAudioUploads }
       const newAudioUploads: NewAffiliateAudioUpload[] = await Promise.all(
         [
           { kind: 'voiceOver' as const, asset: payload.audio.voiceOver },
           { kind: 'music' as const, asset: payload.audio.music },
         ].flatMap(({ kind, asset }) => {
-          const file = asset ? audioUploads[asset.id] : undefined
+          const file = asset ? allAudioUploads[asset.id] : undefined
           if (!asset || !file) return []
           return [fileAsBase64(file).then((base64Data) => ({
             id: asset.id,
@@ -684,6 +696,49 @@ export function AffiliateWorkflowPage() {
       )
     } finally {
       setGenerating(false)
+    }
+  }
+
+  async function generateVoiceOver() {
+    if (!geminiReady) {
+      setTtsMessage('Isi API key Gemini dulu di Settings & AI providers.')
+      return
+    }
+    const narration = workflow.script?.narration.trim()
+    if (!narration) {
+      setTtsMessage('Generate script dulu di tahap Script \u2014 suara dibuat dari teks narasinya.')
+      return
+    }
+    setGeneratingTts(true)
+    setTtsMessage(null)
+    setAudioError(null)
+    try {
+      const { wavBytes, durationSeconds } = await generateNarrationSpeech(narration, ttsVoice)
+      const file = new File([new Blob([new Uint8Array(wavBytes)], { type: 'audio/wav' })], 'narasi-ai.wav', {
+        type: 'audio/wav',
+      })
+      const asset: AffiliateAudioAsset = {
+        id: crypto.randomUUID(),
+        fileName: 'narasi-ai.wav',
+        contentType: 'audio/wav',
+        sizeBytes: file.size,
+        durationSeconds: Math.round(durationSeconds * 10) / 10,
+      }
+      const nextWorkflow = { ...workflow, audio: { ...workflow.audio, voiceOver: asset } }
+      setWorkflow(nextWorkflow)
+      setAudioUploads((current) => ({ ...current, [asset.id]: file }))
+      const saved = await persist('preview', nextWorkflow, { [asset.id]: file })
+      setTtsMessage(
+        saved
+          ? `Suara narasi selesai (${durationSeconds.toFixed(0)} detik, suara ${ttsVoice}) dan tersimpan sebagai voice-over.`
+          : 'Suara berhasil dibuat, tapi penyimpanan gagal \u2014 lihat pesan error di atas.',
+      )
+    } catch (cause) {
+      setTtsMessage(
+        `Gagal membuat suara (${cause instanceof Error ? cause.message : 'error tidak dikenal'}).`,
+      )
+    } finally {
+      setGeneratingTts(false)
     }
   }
 
@@ -1557,6 +1612,37 @@ export function AffiliateWorkflowPage() {
                   <Upload size={13} /> {workflow.audio.voiceOver ? 'Replace voice-over' : 'Choose voice-over'}
                   <input aria-label="Choose voice-over audio" accept={audioAccept} onChange={(event) => void handleAudioUpload(event, 'voiceOver')} type="file" />
                 </label>
+                <div className="affiliate-tts-box">
+                  <label className="affiliate-audio-control">
+                    <span>Suara narasi AI (Gemini)</span>
+                    <select
+                      aria-label="Pilih suara AI"
+                      onChange={(event) => {
+                        setTtsVoice(event.target.value)
+                        saveTtsVoice(event.target.value)
+                      }}
+                      value={ttsVoice}
+                    >
+                      {ttsVoiceOptions.map((voice) => (
+                        <option key={voice.name} value={voice.name}>{voice.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="button button-secondary"
+                    disabled={generatingTts || saving}
+                    onClick={() => void generateVoiceOver()}
+                    type="button"
+                  >
+                    <Mic2 size={14} /> {generatingTts ? 'Membuat suara\u2026' : 'Buat suara dari narasi'}
+                  </button>
+                  {ttsMessage && (
+                    <p className="affiliate-facts-note" role="status">{ttsMessage}</p>
+                  )}
+                  {!workflow.script && (
+                    <p className="affiliate-facts-note">Generate script dulu di tahap Script \u2014 suaranya dibuat dari teks narasi.</p>
+                  )}
+                </div>
                 <label className="affiliate-audio-control">
                   <span>Voice-over volume <strong>{workflow.audio.voiceOverVolume}%</strong></span>
                   <input

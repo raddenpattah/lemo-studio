@@ -228,6 +228,160 @@ export async function generateBriefWithGemini(
   }
 }
 
+// --- Text to speech ---------------------------------------------------------
+
+const ttsVoiceStorageKey = 'lemo-studio.tts-voice'
+
+export const ttsVoiceOptions: { name: string; label: string }[] = [
+  { name: 'Kore', label: 'Kore — tegas (wanita)' },
+  { name: 'Aoede', label: 'Aoede — santai (wanita)' },
+  { name: 'Leda', label: 'Leda — muda (wanita)' },
+  { name: 'Puck', label: 'Puck — ceria (pria)' },
+  { name: 'Charon', label: 'Charon — informatif (pria)' },
+  { name: 'Fenrir', label: 'Fenrir — bersemangat (pria)' },
+]
+
+export function getTtsVoice(): string {
+  if (typeof localStorage === 'undefined') return 'Kore'
+  const saved = localStorage.getItem(ttsVoiceStorageKey)
+  return ttsVoiceOptions.some((voice) => voice.name === saved) ? (saved as string) : 'Kore'
+}
+
+export function saveTtsVoice(name: string) {
+  localStorage.setItem(ttsVoiceStorageKey, name)
+}
+
+// Dedicated TTS models — the regular Flash models cannot return audio.
+// Tried in order; a 404 (model retired / not enabled for this key) moves on
+// to the next candidate.
+const ttsModelCandidates = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  return bytes
+}
+
+/** Wrap raw 16-bit mono PCM in a minimal WAV container. */
+function pcmToWav(pcm: Uint8Array, sampleRate: number): Uint8Array {
+  const wav = new Uint8Array(44 + pcm.length)
+  const view = new DataView(wav.buffer)
+  const writeText = (offset: number, text: string) => {
+    for (let index = 0; index < text.length; index += 1) {
+      view.setUint8(offset + index, text.charCodeAt(index))
+    }
+  }
+  writeText(0, 'RIFF')
+  view.setUint32(4, 36 + pcm.length, true)
+  writeText(8, 'WAVE')
+  writeText(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true) // PCM
+  view.setUint16(22, 1, true) // mono
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true) // byte rate
+  view.setUint16(32, 2, true) // block align
+  view.setUint16(34, 16, true) // bits per sample
+  writeText(36, 'data')
+  view.setUint32(40, pcm.length, true)
+  wav.set(pcm, 44)
+  return wav
+}
+
+export interface NarrationSpeech {
+  wavBytes: Uint8Array
+  durationSeconds: number
+}
+
+/**
+ * Turn narration text into a spoken voice-over (WAV bytes) with Gemini TTS.
+ * Uses the same API key as the script/brief generators. Language follows the
+ * text — Indonesian narration is spoken in Indonesian automatically.
+ */
+export async function generateNarrationSpeech(
+  text: string,
+  voiceName: string,
+): Promise<NarrationSpeech> {
+  const { apiKey } = getGeminiSettings()
+  if (!apiKey) {
+    throw new Error('Gemini API key belum diisi. Tambahkan di Settings & AI providers.')
+  }
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+      },
+    },
+  })
+  for (const model of ttsModelCandidates) {
+    let response: Response
+    try {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body,
+        },
+      )
+    } catch {
+      throw new Error('Tidak bisa menghubungi Gemini. Periksa koneksi internet kamu.')
+    }
+    if (response.status === 404) {
+      continue // model retired or not enabled for this key — try the next one
+    }
+    if (response.status === 400 || response.status === 401 || response.status === 403) {
+      throw new Error('API key Gemini ditolak. Periksa key di Settings.')
+    }
+    if (response.status === 429) {
+      throw new Error('Kuota Gemini (tier gratis) sedang habis. Coba lagi nanti.')
+    }
+    if (!response.ok) {
+      throw new Error(`Gemini membalas dengan error ${response.status}.`)
+    }
+    const payload = (await response.json()) as {
+      candidates?: {
+        content?: { parts?: { inlineData?: { data?: string; mimeType?: string } }[] }
+      }[]
+    }
+    const parts = payload.candidates?.[0]?.content?.parts ?? []
+    const chunks: Uint8Array[] = []
+    let sampleRate = 24000
+    for (const part of parts) {
+      if (part.inlineData?.data) {
+        chunks.push(base64ToBytes(part.inlineData.data))
+        const rateMatch = /rate=(\d+)/.exec(part.inlineData.mimeType ?? '')
+        if (rateMatch) sampleRate = Number(rateMatch[1])
+      }
+    }
+    if (!chunks.length) {
+      throw new Error('Gemini tidak mengembalikan audio. Coba buat ulang.')
+    }
+    const pcmLength = chunks.reduce((total, chunk) => total + chunk.length, 0)
+    const pcm = new Uint8Array(pcmLength)
+    let offset = 0
+    for (const chunk of chunks) {
+      pcm.set(chunk, offset)
+      offset += chunk.length
+    }
+    return {
+      wavBytes: pcmToWav(pcm, sampleRate),
+      durationSeconds: pcmLength / 2 / sampleRate,
+    }
+  }
+  throw new Error(
+    'Model text-to-speech Gemini tidak tersedia untuk API key ini. Coba lagi nanti atau periksa key di Settings.',
+  )
+}
+
 // --- Script -----------------------------------------------------------------
 
 const scriptSchema: GeminiSchema = {

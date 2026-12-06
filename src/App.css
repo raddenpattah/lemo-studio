@@ -4606,3 +4606,15 @@ select:focus-visible {
     font-size: 7px;
   }
 }
+
+.affiliate-tts-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.affiliate-tts-box select {
+  width: 100%;
+  margin-top: 4px;
+}
