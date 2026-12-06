@@ -6,6 +6,11 @@ import {
   getCinematicRenderSettings,
   saveCinematicRenderSettings,
 } from '../lib/cinematicRenderer'
+import {
+  defaultGeminiModel,
+  getGeminiSettings,
+  saveGeminiSettings,
+} from '../lib/geminiDirector'
 import { listVideoGenerationProviders } from '../lib/videoGenerationStore'
 import type { VideoProviderDescriptor } from '../types/videoGeneration'
 
@@ -18,6 +23,9 @@ export function SettingsPage() {
   const [enginePath, setEnginePath] = useState(() => getCinematicRenderSettings().enginePath)
   const [ffmpegDirectory, setFfmpegDirectory] = useState(() => getCinematicRenderSettings().ffmpegDirectory)
   const [renderSettingsMessage, setRenderSettingsMessage] = useState<string | null>(null)
+  const [geminiApiKey, setGeminiApiKey] = useState(() => getGeminiSettings().apiKey)
+  const [geminiModel, setGeminiModel] = useState(() => getGeminiSettings().model)
+  const [geminiMessage, setGeminiMessage] = useState<string | null>(null)
   const rendererPathStatus = enginePath.trim() ? 'Path saved' : 'Needs setup'
 
   useEffect(() => {
@@ -33,6 +41,15 @@ export function SettingsPage() {
       active = false
     }
   }, [])
+
+  function saveGemini() {
+    try {
+      saveGeminiSettings({ apiKey: geminiApiKey, model: geminiModel })
+      setGeminiMessage('Gemini settings saved on this device.')
+    } catch (cause) {
+      setGeminiMessage(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
 
   function saveRenderSettings() {
     try {
@@ -114,6 +131,51 @@ export function SettingsPage() {
             </div>
           )}
           <div className="settings-card-note"><Check size={15} /> Gemini and WAN 2.2 are mock-only. Live video generation and external requests are disabled; no API key or ZeroGPU usage is enabled in this build.</div>
+        </section>
+
+        <section className="settings-card">
+          <div className="settings-card-heading">
+            <span className="settings-icon"><Sparkles size={18} /></span>
+            <div><h2>Gemini AI — script & storyboard</h2><p>Let Gemini write the script and direct the storyboard from your product brief.</p></div>
+          </div>
+          <label className="form-field render-setting-field">
+            <span>Gemini API key</span>
+            <input
+              autoCapitalize="off"
+              autoCorrect="off"
+              onChange={(event) => {
+                setGeminiApiKey(event.target.value)
+                setGeminiMessage(null)
+              }}
+              placeholder="Your Google AI Studio API key"
+              spellCheck={false}
+              type="password"
+              value={geminiApiKey}
+            />
+            <small>Get a free key from Google AI Studio (aistudio.google.com). The key is stored only in this browser profile on this device.</small>
+          </label>
+          <label className="form-field render-setting-field">
+            <span>Model</span>
+            <input
+              autoCapitalize="off"
+              autoCorrect="off"
+              onChange={(event) => {
+                setGeminiModel(event.target.value)
+                setGeminiMessage(null)
+              }}
+              placeholder={defaultGeminiModel}
+              spellCheck={false}
+              value={geminiModel}
+            />
+            <small>Default: {defaultGeminiModel}. The free tier is enough for script and storyboard generation.</small>
+          </label>
+          <div className="render-settings-footer">
+            <button className="button button-secondary" onClick={saveGemini} type="button">
+              <KeyRound size={14} /> Save Gemini settings
+            </button>
+            {geminiMessage && <span role="status">{geminiMessage}</span>}
+          </div>
+          <div className="settings-card-note"><ShieldCheck size={15} /> Requests go to Google only when you click a Generate button with a key saved. Without a key, the local demo generator is used and no external requests are made.</div>
         </section>
 
         <section className="settings-card render-settings-card">

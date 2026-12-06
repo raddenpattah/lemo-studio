@@ -25,6 +25,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useProjects } from '../context/useProjects'
 import { generateDemoScript, generateDemoStoryboard } from '../lib/affiliateGenerator'
+import {
+  generateScriptWithGemini,
+  generateStoryboardWithGemini,
+  hasGeminiApiKey,
+} from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
 import {
   adaptAffiliateWorkflowToProductionSpecification,
@@ -205,6 +210,9 @@ export function AffiliateWorkflowPage() {
   const [photoError, setPhotoError] = useState<string | null>(null)
   const [audioError, setAudioError] = useState<string | null>(null)
   const [sceneError, setSceneError] = useState<string | null>(null)
+  const [generating, setGenerating] = useState(false)
+  const [generationNote, setGenerationNote] = useState<string | null>(null)
+  const geminiReady = hasGeminiApiKey()
   const [previewIndex, setPreviewIndex] = useState(0)
   const [rendering, setRendering] = useState(false)
   const [renderProgress, setRenderProgress] = useState<AffiliateRenderProgress | null>(null)
@@ -629,11 +637,23 @@ export function AffiliateWorkflowPage() {
   }
 
   async function generateScript() {
-    const generatedWorkflow = {
-      ...workflow,
-      script: generateDemoScript(workflow),
+    setGenerating(true)
+    setGenerationNote(null)
+    let script: ReturnType<typeof generateDemoScript>
+    if (geminiReady) {
+      try {
+        script = await generateScriptWithGemini(workflow)
+        setGenerationNote('Script ditulis oleh Gemini AI dari brief kamu. Periksa dan edit sebelum lanjut.')
+      } catch (cause) {
+        script = generateDemoScript(workflow)
+        setGenerationNote(`${cause instanceof Error ? cause.message : String(cause)} Draft lokal dipakai sebagai gantinya.`)
+      }
+    } else {
+      script = generateDemoScript(workflow)
     }
+    const generatedWorkflow = { ...workflow, script }
     setWorkflow(generatedWorkflow)
+    setGenerating(false)
     await persist('script', generatedWorkflow)
   }
 
@@ -642,12 +662,24 @@ export function AffiliateWorkflowPage() {
       setError('Generate or add the advertising script first.')
       return
     }
-    const generatedWorkflow = {
-      ...workflow,
-      scenes: generateDemoStoryboard(workflow),
+    setGenerating(true)
+    setGenerationNote(null)
+    let scenes: ReturnType<typeof generateDemoStoryboard>
+    if (geminiReady) {
+      try {
+        scenes = await generateStoryboardWithGemini(workflow)
+        setGenerationNote('Storyboard disutradarai oleh Gemini AI. Periksa urutan, foto, dan gerakan kameranya sebelum lanjut.')
+      } catch (cause) {
+        scenes = generateDemoStoryboard(workflow)
+        setGenerationNote(`${cause instanceof Error ? cause.message : String(cause)} Storyboard lokal dipakai sebagai gantinya.`)
+      }
+    } else {
+      scenes = generateDemoStoryboard(workflow)
     }
+    const generatedWorkflow = { ...workflow, scenes }
     setWorkflow(generatedWorkflow)
     setSceneError(null)
+    setGenerating(false)
     await persist('storyboard', generatedWorkflow)
     setPreviewIndex(0)
   }
@@ -1164,13 +1196,20 @@ export function AffiliateWorkflowPage() {
               <h2>Shape the advertising script.</h2>
               <p>Local demo wording uses only facts from your brief. Edit any section before moving on.</p>
             </div>
-            <button className="button button-secondary" disabled={saving} onClick={() => void generateScript()} type="button">
-              <RefreshCw size={14} /> Generate demo script
+            <button className="button button-secondary" disabled={saving || generating} onClick={() => void generateScript()} type="button">
+              <RefreshCw size={14} /> {generating ? 'Generating…' : geminiReady ? 'Generate script with AI' : 'Generate demo script'}
             </button>
           </div>
           <div className="affiliate-facts-note">
-            <Check size={15} /> No AI or paid service is used. Missing details stay neutral; no reviews, discounts, specs, or certifications are invented.
+            <Check size={15} /> {geminiReady
+              ? 'Gemini AI writes from the facts in your brief. It is instructed not to invent reviews, discounts, specs, or certifications.'
+              : 'No AI or paid service is used. Missing details stay neutral; no reviews, discounts, specs, or certifications are invented.'}
           </div>
+          {generationNote && (
+            <div className="affiliate-facts-note" role="status">
+              <Check size={15} /> {generationNote}
+            </div>
+          )}
           {workflow.script ? (
             <div className="affiliate-script-grid">
               {scriptFields.map(({ key, label, hint }) => (
@@ -1191,8 +1230,8 @@ export function AffiliateWorkflowPage() {
               <span className="empty-icon"><FileImage size={20} /></span>
               <strong>Your script is ready to take shape.</strong>
               <span>Generate a local draft from the product information you entered.</span>
-              <button className="button button-primary" disabled={saving} onClick={() => void generateScript()} type="button">
-                <RefreshCw size={14} /> Generate demo script
+              <button className="button button-primary" disabled={saving || generating} onClick={() => void generateScript()} type="button">
+                <RefreshCw size={14} /> {generating ? 'Generating…' : geminiReady ? 'Generate script with AI' : 'Generate demo script'}
               </button>
             </div>
           )}
@@ -1209,11 +1248,11 @@ export function AffiliateWorkflowPage() {
             </div>
             <button
               className="button button-secondary"
-              disabled={saving || !workflow.script}
+              disabled={saving || generating || !workflow.script}
               onClick={() => void generateStoryboard()}
               type="button"
             >
-              <Clapperboard size={15} /> Generate storyboard
+              <Clapperboard size={15} /> {generating ? 'Generating…' : geminiReady ? 'Generate storyboard with AI' : 'Generate storyboard'}
             </button>
           </div>
           <div className="affiliate-storyboard-summary">
@@ -1222,6 +1261,11 @@ export function AffiliateWorkflowPage() {
             <span className="preview-ratio-badge">9:16 vertical</span>
           </div>
           {sceneError && <div className="form-error" role="alert">{sceneError}</div>}
+          {generationNote && (
+            <div className="affiliate-facts-note" role="status">
+              <Check size={15} /> {generationNote}
+            </div>
+          )}
           {workflow.scenes.length ? (
             <div className="affiliate-scene-list">
               {workflow.scenes.map((scene, index) => (
