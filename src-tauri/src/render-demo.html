@@ -27,6 +27,17 @@
       const ACCENT = '#f0d7b6';
       const INK = '#fffaf2';
 
+      // Visual style per scene: hook (big centered opener), feature (text in
+      // a card), endcard (closing screen with CTA pill), standard (default).
+      // Falls back to position when render.json carries no style, so older
+      // jobs still get variety.
+      function sceneStyle(scene, index, count) {
+        if (['hook', 'feature', 'endcard', 'standard'].includes(scene.style)) return scene.style;
+        if (index === 0) return 'hook';
+        if (index === count - 1 && count > 1) return 'endcard';
+        return 'standard';
+      }
+
       // ---------- text layout ----------
       function wrapLines(text, maxWidth, maxLines) {
         const words = String(text || '').split(/\s+/).filter(Boolean);
@@ -45,11 +56,11 @@
         return lines.slice(0, maxLines);
       }
 
-      function layoutSceneText(scene, width, height) {
+      function layoutSceneText(scene, width, height, style) {
         const text = scene.onScreenText || scene.title || '';
         const inset = width * 0.085;
         const maxWidth = width - inset * 2;
-        let fontSize = Math.round(width * 0.062);
+        let fontSize = Math.round(width * (style === 'hook' ? 0.09 : 0.062));
         let lines = [];
         // Shrink the font until the text fits in at most 3 lines.
         for (let size = fontSize; size >= width * 0.036; size -= 2) {
@@ -99,7 +110,12 @@
         context.restore();
       }
 
-      function drawShading(width, height) {
+      function drawShading(width, height, style) {
+        if (style === 'hook') {
+          // Darken the whole frame so the big centered hook text owns the scene.
+          context.fillStyle = 'rgba(5,7,12,0.38)';
+          context.fillRect(0, 0, width, height);
+        }
         // Bottom shade for text legibility.
         const bottom = context.createLinearGradient(0, height * 0.38, 0, height);
         bottom.addColorStop(0, 'rgba(5,7,12,0)');
@@ -164,7 +180,7 @@
         context.restore();
       }
 
-      function drawMainText(meta, width, height, localTime, sceneDuration) {
+      function drawMainText(meta, width, height, localTime, sceneDuration, style, scene) {
         if (!meta.lines.length) return;
         const enter = easeOut(localTime / 0.5);
         const exitStart = Math.max(0.55, sceneDuration - 0.32);
@@ -174,22 +190,90 @@
 
         const { fontSize, lineHeight, inset, lines } = meta;
         const blockHeight = lines.length * lineHeight;
-        const baseY = height * 0.9 - blockHeight; // baseline of the last line sits at 90% height
         const rise = (1 - enter) * height * 0.018;
 
         context.save();
         context.globalAlpha = alpha;
-        context.textAlign = 'left';
         context.textBaseline = 'alphabetic';
+        context.font = `800 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
 
-        // Accent bar that grows with the entrance, left of the text block.
+        if (style === 'hook') {
+          // Big centered statement in the middle of the frame.
+          const centerY = height * 0.54;
+          const firstBaseline = centerY - blockHeight / 2 + fontSize * 0.85;
+          context.textAlign = 'center';
+          context.shadowColor = 'rgba(0,0,0,0.6)';
+          context.shadowBlur = fontSize * 0.3;
+          context.shadowOffsetY = fontSize * 0.05;
+          context.fillStyle = INK;
+          lines.forEach((line, i) => {
+            const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
+            context.save();
+            context.globalAlpha = alpha * lineEnter;
+            context.fillText(line, width / 2, firstBaseline + i * lineHeight + rise * (1 - lineEnter));
+            context.restore();
+          });
+          // Accent underline that grows with the entrance.
+          context.shadowColor = 'transparent';
+          const barW = width * 0.3 * enter;
+          const barH = Math.max(5, width * 0.009);
+          context.fillStyle = ACCENT;
+          roundRect(width / 2 - barW / 2, centerY + blockHeight / 2 + height * 0.028, barW, barH, barH / 2);
+          context.fill();
+          context.restore();
+          return;
+        }
+
+        if (style === 'feature') {
+          // Text sits in a card with the scene title as a small label on top.
+          const padX = width * 0.05;
+          const padY = height * 0.016;
+          const titleSize = Math.round(width * 0.027);
+          const titleGap = scene.title ? titleSize * 1.7 : 0;
+          const cardX = inset - padX * 0.6;
+          const cardW = width - inset * 2 + padX * 1.2;
+          const cardH = padY * 2 + titleGap + blockHeight;
+          const cardY = height * 0.9 - cardH + rise;
+          context.fillStyle = 'rgba(8,10,14,0.68)';
+          roundRect(cardX, cardY, cardW, cardH, Math.round(width * 0.02));
+          context.fill();
+          const barW = Math.max(4, width * 0.008);
+          context.fillStyle = ACCENT;
+          roundRect(cardX, cardY + (cardH - cardH * enter) / 2, barW, cardH * enter, barW / 2);
+          context.fill();
+          if (scene.title) {
+            context.font = `700 ${titleSize}px 'Segoe UI', Arial, sans-serif`;
+            context.textAlign = 'left';
+            context.fillStyle = ACCENT;
+            context.fillText(scene.title.toUpperCase(), cardX + padX, cardY + padY + titleSize * 0.95, cardW - padX * 2);
+          }
+          context.font = `800 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
+          context.shadowColor = 'rgba(0,0,0,0.45)';
+          context.shadowBlur = fontSize * 0.25;
+          context.shadowOffsetY = fontSize * 0.04;
+          context.fillStyle = INK;
+          context.textAlign = 'left';
+          const firstBaseline = cardY + padY + titleGap + fontSize * 0.92;
+          lines.forEach((line, i) => {
+            const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
+            context.save();
+            context.globalAlpha = alpha * lineEnter;
+            context.fillText(line, cardX + padX, firstBaseline + i * lineHeight);
+            context.restore();
+          });
+          context.restore();
+          return;
+        }
+
+        // standard: bottom-left block with a growing accent bar.
+        const baseY = height * 0.9 - blockHeight; // baseline of the last line sits at 90% height
+        context.textAlign = 'left';
         const barW = Math.max(4, width * 0.008);
         const barH = blockHeight * enter;
         context.fillStyle = ACCENT;
         roundRect(inset - barW * 2.6, baseY - blockHeight + (blockHeight - barH) + fontSize * 0.14, barW, barH, barW / 2);
         context.fill();
 
-        context.font = `800 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
         context.shadowColor = 'rgba(0,0,0,0.55)';
         context.shadowBlur = fontSize * 0.32;
         context.shadowOffsetY = fontSize * 0.05;
@@ -202,6 +286,64 @@
           context.fillText(line, inset, baseY - (lines.length - 1 - i) * lineHeight + rise * (1 - (lineEnter - enter)));
           context.restore();
         });
+        context.restore();
+      }
+
+      function drawEndcard(scene, localTime, sceneDuration, width, height) {
+        const enter = easeOut(localTime / 0.55);
+        const exitStart = Math.max(0.55, sceneDuration - 0.32);
+        const exit = localTime > exitStart ? 1 - smooth((localTime - exitStart) / 0.32) : 1;
+        const alpha = Math.min(enter, exit);
+        context.save();
+        // Dim the photo so the closing message owns the frame.
+        context.fillStyle = 'rgba(6,8,12,0.6)';
+        context.fillRect(0, 0, width, height);
+        if (alpha <= 0) { context.restore(); return; }
+        context.globalAlpha = alpha;
+        const rise = (1 - enter) * height * 0.02;
+
+        // Product name as the hero.
+        const name = data.productName || scene.title || '';
+        const nameSize = Math.round(width * 0.088);
+        context.font = `800 ${nameSize}px 'Segoe UI', Arial, sans-serif`;
+        const nameLines = wrapLines(name, width * 0.84, 2);
+        const nameHeight = nameLines.length * nameSize * 1.18;
+        context.textAlign = 'center';
+        context.textBaseline = 'alphabetic';
+        context.shadowColor = 'rgba(0,0,0,0.6)';
+        context.shadowBlur = nameSize * 0.3;
+        context.shadowOffsetY = nameSize * 0.05;
+        context.fillStyle = INK;
+        const nameTop = height * 0.4 - nameHeight / 2;
+        nameLines.forEach((line, i) => {
+          context.fillText(line, width / 2, nameTop + nameSize * 0.9 + i * nameSize * 1.18 + rise);
+        });
+
+        // The scene text becomes a CTA pill "button".
+        const cta = (scene.onScreenText || '').trim();
+        if (cta) {
+          const ctaSize = Math.round(width * 0.04);
+          context.font = `700 ${ctaSize}px 'Segoe UI', Arial, sans-serif`;
+          const textWidth = Math.min(context.measureText(cta).width, width * 0.8);
+          const pillW = textWidth + ctaSize * 2.2;
+          const pillH = ctaSize * 2.15;
+          const pillX = width / 2 - pillW / 2;
+          const pillY = nameTop + nameHeight + height * 0.05 + rise;
+          const pillEnter = easeOut((localTime - 0.18) / 0.5);
+          context.save();
+          context.globalAlpha = alpha * pillEnter;
+          context.shadowColor = 'rgba(0,0,0,0.4)';
+          context.shadowBlur = ctaSize * 0.5;
+          context.shadowOffsetY = ctaSize * 0.18;
+          context.fillStyle = ACCENT;
+          roundRect(pillX, pillY, pillW, pillH, pillH / 2);
+          context.fill();
+          context.shadowColor = 'transparent';
+          context.fillStyle = '#1a1409';
+          context.textBaseline = 'middle';
+          context.fillText(cta, width / 2, pillY + pillH / 2 + 1, width * 0.8);
+          context.restore();
+        }
         context.restore();
       }
 
@@ -228,9 +370,14 @@
         context.fillRect(-Math.abs(offsetX), 0, width + Math.abs(offsetX) * 2, height);
         const image = images.get(scene.image);
         if (image) drawPhoto(image, width, height, cameraFor(scene, index, progress));
-        drawShading(width, height);
-        drawBadge(width, height, localTime);
-        drawMainText(sceneMeta[index], width, height, localTime, scene.duration);
+        const style = sceneStyle(scene, index, data.scenes.length);
+        if (style === 'endcard') {
+          drawEndcard(scene, localTime, scene.duration, width, height);
+        } else {
+          drawShading(width, height, style);
+          drawBadge(width, height, localTime);
+          drawMainText(sceneMeta[index], width, height, localTime, scene.duration, style, scene);
+        }
         context.restore();
       }
 
@@ -293,7 +440,7 @@
           document.fonts.ready,
           new Promise((resolve) => setTimeout(resolve, 300)),
         ]);
-        sceneMeta = data.scenes.map((scene) => layoutSceneText(scene, canvas.width, canvas.height));
+        sceneMeta = data.scenes.map((scene, index) => layoutSceneText(scene, canvas.width, canvas.height, sceneStyle(scene, index, data.scenes.length)));
         window.DUR = data.durationSeconds;
         window.render = render;
         // Test hook: #t=<seconds> renders one frame at that time (used by automated checks).

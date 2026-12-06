@@ -78,6 +78,7 @@ import {
   type ProductBrief,
   type SceneTransition,
   type StoryboardScene,
+  type SceneStyle,
 } from '../types/affiliate'
 import type { NewProject } from '../types/project'
 import { PageHeading } from '../components/PageHeading'
@@ -1452,6 +1453,18 @@ export function AffiliateWorkflowPage() {
                         <option value="cut">Cut</option>
                         <option value="fade">Fade</option>
                         <option value="dissolve">Dissolve</option>
+                      </select>
+                    </label>
+                    <label className="form-field affiliate-field">
+                      <span>Visual style</span>
+                      <select
+                        onChange={(event) => editScene(scene.id, { style: event.target.value as SceneStyle })}
+                        value={scene.style ?? 'standard'}
+                      >
+                        <option value="standard">Standard \u2014 teks di bawah</option>
+                        <option value="hook">Hook \u2014 teks besar di tengah</option>
+                        <option value="feature">Feature \u2014 teks dalam kartu</option>
+                        <option value="endcard">End card \u2014 penutup + CTA</option>
                       </select>
                     </label>
                     {sceneFieldLabels.map(({ key, label }) => (

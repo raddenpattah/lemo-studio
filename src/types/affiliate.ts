@@ -55,6 +55,8 @@ export interface AdScript {
   narration: string
 }
 
+export type SceneStyle = 'standard' | 'hook' | 'feature' | 'endcard'
+
 export interface StoryboardScene {
   id: string
   title: string
@@ -65,6 +67,7 @@ export interface StoryboardScene {
   onScreenText: string
   narration: string
   transition: SceneTransition
+  style?: SceneStyle
 }
 
 export interface AffiliateWorkflow {

@@ -80,6 +80,7 @@ export function generateDemoStoryboard(workflow: AffiliateWorkflow): StoryboardS
       onScreenText: narration,
       narration,
       transition: 'cut',
+      style: index === 0 ? 'hook' : index === count - 1 ? 'endcard' : index % 2 === 1 ? 'feature' : 'standard',
     }
   })
 }

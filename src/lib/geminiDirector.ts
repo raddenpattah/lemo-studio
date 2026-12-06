@@ -3,6 +3,7 @@ import type {
   AffiliateWorkflow,
   CameraMovement,
   ProductBrief,
+  SceneStyle,
   SceneTransition,
   StoryboardScene,
 } from '../types/affiliate'
@@ -446,7 +447,10 @@ interface GeminiScene {
   photoIndex: number
   cameraMovement: CameraMovement
   transition: SceneTransition
+  style?: string
 }
+
+const sceneStyles: SceneStyle[] = ['standard', 'hook', 'feature', 'endcard']
 
 const storyboardSchema: GeminiSchema = {
   type: 'OBJECT',
@@ -464,8 +468,9 @@ const storyboardSchema: GeminiSchema = {
           photoIndex: { type: 'INTEGER' },
           cameraMovement: { type: 'STRING', enum: ['zoom', 'pan', 'static'] },
           transition: { type: 'STRING', enum: ['cut', 'fade', 'dissolve'] },
+          style: { type: 'STRING', enum: ['standard', 'hook', 'feature', 'endcard'] },
         },
-        required: ['title', 'narration', 'onScreenText', 'visualDescription', 'durationSeconds', 'photoIndex', 'cameraMovement', 'transition'],
+        required: ['title', 'narration', 'onScreenText', 'visualDescription', 'durationSeconds', 'photoIndex', 'cameraMovement', 'transition', 'style'],
       },
     },
   },
@@ -557,6 +562,7 @@ export async function generateStoryboardWithGemini(
     '- photoIndex: indeks foto yang paling cocok untuk adegan itu. Boleh mengulang foto bila perlu.',
     '- cameraMovement: "zoom" untuk penekanan/detail, "pan" untuk adegan yang terasa bergerak/menjelajah, "static" untuk momen tenang atau CTA. Variasikan dengan alasan, jangan berurutan sama semua.',
     '- transition: "cut" untuk tempo cepat, "dissolve" untuk perpindahan halus, "fade" hanya untuk adegan terakhir bila cocok.',
+    '- style: gaya visual adegan — variasikan supaya video tidak monoton. Adegan pertama WAJIB "hook" (teks besar di tengah layar), adegan terakhir WAJIB "endcard" (layar penutup dengan tombol CTA), adegan manfaat/detail produk pakai "feature" (teks di dalam kartu), sisanya "standard".',
     '- visualDescription: 1 kalimat menjelaskan apa yang terlihat di adegan itu.',
     '',
     'Balas HANYA dengan JSON sesuai skema.',
@@ -585,6 +591,14 @@ export async function generateStoryboardWithGemini(
       onScreenText: String(scene.onScreenText ?? '').trim(),
       narration: String(scene.narration ?? '').trim(),
       transition: transitions.includes(scene.transition) ? scene.transition : 'cut',
+      style:
+        index === 0
+          ? 'hook'
+          : index === rawScenes.length - 1 && rawScenes.length > 1
+            ? 'endcard'
+            : sceneStyles.includes(scene.style as SceneStyle)
+              ? (scene.style as SceneStyle)
+              : 'standard',
     }
   })
 }

@@ -118,6 +118,7 @@ struct RenderDemoScene {
     on_screen_text: String,
     camera_movement: String,
     transition: String,
+    style: String,
 }
 
 struct AudioRenderTrack {
@@ -229,6 +230,8 @@ struct StoryboardScene {
     on_screen_text: String,
     narration: String,
     transition: String,
+    #[serde(default)]
+    style: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1559,6 +1562,10 @@ fn prepare_render_job(
                 on_screen_text: scene.on_screen_text.clone(),
                 camera_movement: scene.camera_movement.clone(),
                 transition: scene.transition.clone(),
+                style: match scene.style.as_str() {
+                    "hook" | "feature" | "endcard" => scene.style.clone(),
+                    _ => "standard".to_string(),
+                },
             });
         }
 
@@ -4744,6 +4751,7 @@ mod tests {
                 on_screen_text: "Vaseline".to_string(),
                 narration: String::new(),
                 transition: "cut".to_string(),
+                style: String::new(),
             },
             StoryboardScene {
                 id: "scene-2".to_string(),
@@ -4755,6 +4763,7 @@ mod tests {
                 on_screen_text: "Vaseline".to_string(),
                 narration: String::new(),
                 transition: "dissolve".to_string(),
+                style: String::new(),
             },
             StoryboardScene {
                 id: "scene-3".to_string(),
@@ -4766,6 +4775,7 @@ mod tests {
                 on_screen_text: "Vaseline".to_string(),
                 narration: String::new(),
                 transition: "fade".to_string(),
+                style: String::new(),
             },
         ];
 
