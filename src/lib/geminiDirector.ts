@@ -531,7 +531,7 @@ export async function generateStoryboardWithGemini(
     throw new Error('Generate or add the advertising script first.')
   }
   const { product } = workflow
-  const sceneCount = product.duration === 15 ? '3-4' : product.duration === 30 ? '5-6' : '7-8'
+  const sceneCount = product.duration === 15 ? '3-4' : product.duration === 20 ? '4-5' : product.duration === 30 ? '5-6' : '7-8'
   const photoList = workflow.photos.length
     ? workflow.photos.map((photo, index) => `${index}: ${photo.fileName}`).join('\n')
     : '(belum ada foto)'

@@ -433,7 +433,7 @@ fn validate_workflow(workflow: &AffiliateWorkflow) -> Result<(), String> {
     {
         return Err("One or more product brief fields exceed their allowed length.".to_string());
     }
-    if !matches!(product.duration, 15 | 30 | 60) || product.aspect_ratio != "9:16" {
+    if !matches!(product.duration, 15 | 20 | 30 | 60) || product.aspect_ratio != "9:16" {
         return Err("Choose a supported video duration and the 9:16 aspect ratio.".to_string());
     }
     if !matches!(
