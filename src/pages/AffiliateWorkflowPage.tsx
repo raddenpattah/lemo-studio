@@ -40,7 +40,11 @@ import {
 } from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
 import { MOTION_MODES, isMotionMode } from '../lib/motionModes'
-import { isCutoutFileName, removePhotoBackground } from '../lib/backgroundRemoval'
+import {
+  isCutoutFileName,
+  removePhotoBackground,
+  type PhotoBackgroundSource,
+} from '../lib/backgroundRemoval'
 import {
   adaptAffiliateWorkflowToProductionSpecification,
   createAffiliateSpecificationRequest,
@@ -483,16 +487,28 @@ export function AffiliateWorkflowPage() {
     setCutoutNote(null)
     setPhotoError(null)
     try {
-      let sourceUrl = previews[photo.id]
-      let revokeSource = false
-      if (!sourceUrl && currentProjectId) {
-        sourceUrl = await readAffiliatePhoto(currentProjectId, photo.id)
-        revokeSource = true
+      // A staged (not yet saved) upload is sent as raw bytes; a saved
+      // photo is processed straight from the app's own storage by the
+      // native command; anything else falls back to its preview URL.
+      const stagedFile = uploads[photo.id]
+      let source: PhotoBackgroundSource
+      if (stagedFile) {
+        source = { kind: 'blob', blob: stagedFile }
+      } else if (desktop && currentProjectId) {
+        source = { kind: 'saved', projectId: currentProjectId, photoId: photo.id }
+      } else {
+        let sourceUrl = previews[photo.id]
+        let revokeSource = false
+        if (!sourceUrl && currentProjectId) {
+          sourceUrl = await readAffiliatePhoto(currentProjectId, photo.id)
+          revokeSource = true
+        }
+        if (!sourceUrl) throw new Error('foto sumber tidak bisa dibaca')
+        const sourceBlob = await (await fetch(sourceUrl)).blob()
+        if (revokeSource) URL.revokeObjectURL(sourceUrl)
+        source = { kind: 'blob', blob: sourceBlob }
       }
-      if (!sourceUrl) throw new Error('foto sumber tidak bisa dibaca')
-      const sourceBlob = await (await fetch(sourceUrl)).blob()
-      if (revokeSource) URL.revokeObjectURL(sourceUrl)
-      const cutoutBlob = await removePhotoBackground(sourceBlob, setCutoutProgress)
+      const cutoutBlob = await removePhotoBackground(source, setCutoutProgress)
       if (cutoutBlob.size > maxPhotoSize) throw new Error('hasil potongan melebihi 8 MB')
       const baseName = photo.fileName.replace(/\.[^.]+$/, '')
       const file = new File([cutoutBlob], `${baseName}-cutout.png`, { type: 'image/png' })

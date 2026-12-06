@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
+pub mod background_removal;
 pub mod gemini_omni;
 pub mod huggingface_wan22;
 pub mod motion_graphics;
@@ -1310,12 +1311,12 @@ fn get_affiliate_workflow_in(
     .transpose()
 }
 
-fn read_affiliate_photo_in(
+fn read_affiliate_photo_bytes_in(
     connection: &Connection,
     asset_root: &Path,
     project_id: i64,
     image_id: &str,
-) -> Result<String, String> {
+) -> Result<(Vec<u8>, String), String> {
     let workflow = get_affiliate_workflow_in(connection, project_id)?
         .ok_or_else(|| "Save the product brief before opening its photos.".to_string())?;
     let photo = workflow
@@ -1349,11 +1350,31 @@ fn read_affiliate_photo_in(
             photo.file_name
         ));
     }
+    Ok((bytes, photo.content_type.clone()))
+}
+
+fn read_affiliate_photo_in(
+    connection: &Connection,
+    asset_root: &Path,
+    project_id: i64,
+    image_id: &str,
+) -> Result<String, String> {
+    let (bytes, content_type) =
+        read_affiliate_photo_bytes_in(connection, asset_root, project_id, image_id)?;
     Ok(format!(
         "data:{};base64,{}",
-        photo.content_type,
+        content_type,
         BASE64.encode(bytes)
     ))
+}
+
+/// Detects the content type of raw image bytes from their magic
+/// header, for photos that arrive outside the saved-photo registry
+/// (e.g. a staged upload that has not been saved yet).
+fn sniff_image_content_type(bytes: &[u8]) -> Option<&'static str> {
+    ["image/jpeg", "image/png", "image/webp"]
+        .into_iter()
+        .find(|content_type| image_has_expected_format(bytes, content_type))
 }
 
 fn registered_audio_path_in(
@@ -3097,6 +3118,65 @@ fn read_affiliate_photo(
     read_affiliate_photo_in(&connection, &asset_root, project_id, &image_id)
 }
 
+/// Native background removal ("Lepas latar"). Runs the ISNet model
+/// in-process via ONNX Runtime instead of inside the webview, whose
+/// WASM build cannot run on WebKitGTK. Accepts either a saved photo
+/// (`project_id` + `photo_id`) or a not-yet-saved photo as base64
+/// (`source_base64`), and returns the transparent cut-out as base64
+/// PNG so the frontend can keep using its staged-upload flow.
+#[tauri::command]
+async fn remove_photo_background(
+    app: AppHandle,
+    store: State<'_, ProjectStore>,
+    project_id: Option<i64>,
+    photo_id: Option<String>,
+    source_base64: Option<String>,
+) -> Result<String, String> {
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Could not locate local project storage: {error}"))?;
+    let source_bytes: Vec<u8> = match (project_id, photo_id, source_base64) {
+        (Some(project_id), Some(photo_id), _) => {
+            let connection = store
+                .0
+                .lock()
+                .map_err(|error| format!("Project storage is unavailable: {error}"))?;
+            let (bytes, _content_type) =
+                read_affiliate_photo_bytes_in(&connection, &app_data_dir, project_id, &photo_id)?;
+            bytes
+        }
+        (_, _, Some(source_base64)) => {
+            // Accept both plain base64 and a full data: URL.
+            let encoded = source_base64
+                .strip_prefix("data:")
+                .and_then(|rest| rest.split_once(',').map(|(_, data)| data))
+                .unwrap_or(&source_base64);
+            BASE64
+                .decode(encoded)
+                .map_err(|error| format!("Foto sumber tidak valid: {error}"))?
+        }
+        _ => {
+            return Err(
+                "Tentukan foto tersimpan (projectId + photoId) atau foto baru (sourceBase64)."
+                    .to_string(),
+            );
+        }
+    };
+    if source_bytes.is_empty() || source_bytes.len() > 8 * 1024 * 1024 {
+        return Err("Foto sumber kosong atau melebihi 8 MB.".to_string());
+    }
+    if sniff_image_content_type(&source_bytes).is_none() {
+        return Err("Format foto sumber tidak didukung (pakai JPEG, PNG, atau WebP).".to_string());
+    }
+    let png_bytes = tauri::async_runtime::spawn_blocking(move || {
+        background_removal::remove_background(&app_data_dir, &source_bytes)
+    })
+    .await
+    .map_err(|error| format!("Proses lepas latar berhenti: {error}"))??;
+    Ok(BASE64.encode(png_bytes))
+}
+
 #[tauri::command]
 async fn render_affiliate_video(
     app: AppHandle,
@@ -3850,6 +3930,7 @@ pub fn run() {
             get_affiliate_workflow,
             save_affiliate_workflow,
             read_affiliate_photo,
+            remove_photo_background,
             render_affiliate_video,
             get_latest_affiliate_render,
             open_affiliate_render_folder,
@@ -4079,6 +4160,7 @@ mod tests {
             scenes: Vec::new(),
             audio: AffiliateAudioSettings::default(),
             status: "product".to_string(),
+            motion_mode: "classic".to_string(),
         }
     }
 
