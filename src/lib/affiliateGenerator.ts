@@ -51,7 +51,7 @@ export function generateDemoStoryboard(workflow: AffiliateWorkflow): StoryboardS
   const script = workflow.script
   if (!script) return []
 
-  const count = workflow.product.duration === 15 ? 3 : workflow.product.duration === 30 ? 6 : 8
+  const count = workflow.product.duration === 15 ? 3 : workflow.product.duration === 20 ? 5 : workflow.product.duration === 30 ? 6 : 8
   const sections = [
     script.hook,
     script.productIntroduction,

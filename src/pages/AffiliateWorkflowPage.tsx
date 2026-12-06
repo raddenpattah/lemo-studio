@@ -36,6 +36,7 @@ import {
   ttsVoiceOptions,
 } from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
+import { MOTION_MODES, isMotionMode } from '../lib/motionModes'
 import {
   adaptAffiliateWorkflowToProductionSpecification,
   createAffiliateSpecificationRequest,
@@ -1247,6 +1248,7 @@ export function AffiliateWorkflowPage() {
                 value={workflow.product.duration}
               >
                 <option value={15}>15 seconds</option>
+                <option value={20}>20 seconds</option>
                 <option value={30}>30 seconds</option>
                 <option value={60}>60 seconds</option>
               </select>
@@ -1379,7 +1381,23 @@ export function AffiliateWorkflowPage() {
             <span><Clapperboard size={15} /> {workflow.scenes.length} scenes</span>
             <span><Clock3 size={15} /> {formatSeconds(totalSceneDuration)} total</span>
             <span className="preview-ratio-badge">9:16 vertical</span>
+            <label className="affiliate-mode-picker">
+              <span>Video mode</span>
+              <select
+                onChange={(event) => setWorkflow((current) => ({ ...current, motionMode: event.target.value }))}
+                value={workflow.motionMode ?? 'classic'}
+              >
+                {MOTION_MODES.map((mode) => (
+                  <option key={mode.id} value={mode.id}>{mode.label}</option>
+                ))}
+              </select>
+            </label>
           </div>
+          {isMotionMode(workflow.motionMode) && (totalSceneDuration < 15 || totalSceneDuration > 25) && (
+            <div className="form-error" role="alert">
+              Motion graphic modes need a total storyboard duration of 15–25 seconds (currently {totalSceneDuration}s). Adjust scene durations before rendering.
+            </div>
+          )}
           {sceneError && <div className="form-error" role="alert">{sceneError}</div>}
           {generationNote && (
             <div className="affiliate-facts-note" role="status">

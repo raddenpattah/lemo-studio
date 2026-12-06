@@ -4618,3 +4618,7 @@ select:focus-visible {
   width: 100%;
   margin-top: 4px;
 }
+
+/* Motion-graphic mode picker in the storyboard summary bar */
+.affiliate-mode-picker { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.affiliate-mode-picker select { padding: 6px 10px; border-radius: 8px; border: 1px solid #d4d4d8; font: inherit; background: transparent; }

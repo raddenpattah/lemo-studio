@@ -387,6 +387,459 @@
         context.restore();
       }
 
+
+      // ---------- motion graphic modes ----------
+      // A second renderer family: the product photo (ideally a transparent
+      // cut-out PNG) floats as a free object over a designed graphic
+      // background, with kinetic text, instead of filling the frame.
+      // 20 curated modes share one engine; each mode only changes palette,
+      // background pattern, entrance motion, text effect and transition.
+      const MOTION_MODES = {
+        'pastel-pop':      { bg: ['#bfe8fd', '#fff3c4'], ink: '#0b3054', accent: '#ec008c', accent2: '#ffc93c', pattern: 'blobs',    enter: 'pop',   textFx: 'pop',   transition: 'fade',  confetti: true },
+        'biru-segar':      { bg: ['#aee3ff', '#e8fbff'], ink: '#083b66', accent: '#0284c7', accent2: '#38bdf8', pattern: 'waves',    enter: 'rise',  textFx: 'slide', transition: 'slide' },
+        'pink-manis':      { bg: ['#ffd6ec', '#fff0f7'], ink: '#6d1039', accent: '#ec4899', accent2: '#f9a8d4', pattern: 'dots',     enter: 'pop',   textFx: 'pop',   transition: 'fade' },
+        'kuning-ceria':    { bg: ['#fff3b0', '#fffbe8'], ink: '#5b4a00', accent: '#f59e0b', accent2: '#ec008c', pattern: 'rays',     enter: 'zoom',  textFx: 'pop',   transition: 'wipe',  confetti: true },
+        'mint-tenang':     { bg: ['#d9fbe9', '#f4fff9'], ink: '#0c4a34', accent: '#10b981', accent2: '#6ee7b7', pattern: 'blobs',    enter: 'rise',  textFx: 'slide', transition: 'fade' },
+        'lavender-lembut': { bg: ['#e6dcff', '#faf7ff'], ink: '#3b2a63', accent: '#8b5cf6', accent2: '#c4b5fd', pattern: 'dots',     enter: 'pop',   textFx: 'slide', transition: 'fade' },
+        'senja-oranye':    { bg: ['#ffd9b0', '#fff3e2'], ink: '#5f2d0c', accent: '#ea580c', accent2: '#fbbf24', pattern: 'waves',    enter: 'slide', textFx: 'pop',   transition: 'slide' },
+        'mono-elegan':     { bg: ['#f4f4f5', '#ffffff'], ink: '#18181b', accent: '#18181b', accent2: '#a1a1aa', pattern: 'none',     enter: 'rise',  textFx: 'slide', transition: 'fade' },
+        'neon-malam':      { bg: ['#0b1026', '#1b1140'], ink: '#f5f3ff', accent: '#22d3ee', accent2: '#f472b6', pattern: 'grid',     enter: 'zoom',  textFx: 'pop',   transition: 'wipe',  dark: true },
+        'krim-vintage':    { bg: ['#f7ead2', '#fdf8ec'], ink: '#4a3421', accent: '#b45309', accent2: '#d97706', pattern: 'halftone', enter: 'rise',  textFx: 'type',  transition: 'fade' },
+        'merah-berani':    { bg: ['#ffe1e1', '#fff5f5'], ink: '#5f0f0f', accent: '#dc2626', accent2: '#f97316', pattern: 'rays',     enter: 'zoom',  textFx: 'pop',   transition: 'wipe' },
+        'awan-lembut':     { bg: ['#e3f2ff', '#ffffff'], ink: '#1e3a5f', accent: '#60a5fa', accent2: '#93c5fd', pattern: 'blobs',    enter: 'rise',  textFx: 'slide', transition: 'fade' },
+        'permen':          { bg: ['#ffe4f1', '#e0f7ff'], ink: '#6d1039', accent: '#ec008c', accent2: '#06b6d4', pattern: 'stripes',  enter: 'pop',   textFx: 'pop',   transition: 'slide', confetti: true },
+        'tropis':          { bg: ['#ccfbf1', '#fef9c3'], ink: '#134e4a', accent: '#0d9488', accent2: '#84cc16', pattern: 'waves',    enter: 'slide', textFx: 'slide', transition: 'slide' },
+        'emas-premium':    { bg: ['#101828', '#1d2939'], ink: '#f9fafb', accent: '#d4af37', accent2: '#f6e27a', pattern: 'none',     enter: 'rise',  textFx: 'slide', transition: 'fade',  dark: true },
+        'putih-bersih':    { bg: ['#ffffff', '#f1f5f9'], ink: '#0f172a', accent: '#0ea5e9', accent2: '#64748b', pattern: 'none',     enter: 'rise',  textFx: 'slide', transition: 'fade' },
+        'fajar':           { bg: ['#ffe5d4', '#ffeef7'], ink: '#612a0c', accent: '#f97316', accent2: '#ec4899', pattern: 'blobs',    enter: 'pop',   textFx: 'pop',   transition: 'fade' },
+        'elektrik':        { bg: ['#dbeafe', '#eff6ff'], ink: '#172554', accent: '#2563eb', accent2: '#06b6d4', pattern: 'grid',     enter: 'zoom',  textFx: 'pop',   transition: 'wipe' },
+        'stroberi':        { bg: ['#ffe4e6', '#fff1f2'], ink: '#4c0519', accent: '#e11d48', accent2: '#fb7185', pattern: 'dots',     enter: 'pop',   textFx: 'pop',   transition: 'fade',  confetti: true },
+        'kopi-susu':       { bg: ['#efe6da', '#faf6f0'], ink: '#3f2d20', accent: '#92400e', accent2: '#d6a05a', pattern: 'halftone', enter: 'rise',  textFx: 'type',  transition: 'fade' },
+      };
+      const imageAlpha = new Map();
+
+      function motionMode() {
+        return data && data.motionMode && MOTION_MODES[data.motionMode] ? MOTION_MODES[data.motionMode] : null;
+      }
+
+      function easeOutBack(t, s = 1.9) {
+        const x = clamp(t, 0, 1);
+        return 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2);
+      }
+
+      function hexRgb(hex) {
+        const n = parseInt(hex.slice(1), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+      function rgba(hex, a) {
+        const [r, g, b] = hexRgb(hex);
+        return `rgba(${r},${g},${b},${a})`;
+      }
+
+      function drawMotionBg(mode, t, w, h) {
+        const g = context.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, mode.bg[0]);
+        g.addColorStop(1, mode.bg[1]);
+        context.fillStyle = g;
+        context.fillRect(0, 0, w, h);
+        context.save();
+        const drift = t * 12;
+        switch (mode.pattern) {
+          case 'dots': {
+            context.fillStyle = rgba(mode.accent2, mode.dark ? 0.35 : 0.30);
+            const step = w * 0.115;
+            const off = (drift * 0.4) % step;
+            for (let y = -1; y < h / step + 1; y += 1) {
+              for (let x = 0; x < w / step + 1; x += 1) {
+                context.beginPath();
+                context.arc(x * step + off, y * step + step * 0.5, Math.max(2.5, w * 0.006), 0, Math.PI * 2);
+                context.fill();
+              }
+            }
+            break;
+          }
+          case 'halftone': {
+            const step = w * 0.09;
+            for (let y = 0; y < h / step; y += 1) {
+              for (let x = 0; x < w / step + 1; x += 1) {
+                const r = Math.max(1.5, w * 0.0035 * (1 + y * 0.16));
+                context.fillStyle = rgba(mode.accent2, 0.28);
+                context.beginPath();
+                context.arc(x * step, y * step, r, 0, Math.PI * 2);
+                context.fill();
+              }
+            }
+            break;
+          }
+          case 'grid': {
+            context.strokeStyle = rgba(mode.accent2, mode.dark ? 0.22 : 0.16);
+            context.lineWidth = 1.5;
+            const step = w * 0.1;
+            const off = drift % step;
+            for (let x = -step + off; x < w + step; x += step) {
+              context.beginPath(); context.moveTo(x, 0); context.lineTo(x, h); context.stroke();
+            }
+            for (let y = -step + (off * 0.6); y < h + step; y += step) {
+              context.beginPath(); context.moveTo(0, y); context.lineTo(w, y); context.stroke();
+            }
+            break;
+          }
+          case 'waves': {
+            for (let band = 0; band < 3; band += 1) {
+              context.fillStyle = rgba(band === 1 ? mode.accent : mode.accent2, 0.13 + band * 0.04);
+              context.beginPath();
+              const baseY = h * (0.86 + band * 0.05);
+              context.moveTo(0, h);
+              for (let x = 0; x <= w; x += 16) {
+                context.lineTo(x, baseY + Math.sin(x / (w * 0.16) + t * 1.4 + band * 1.3) * h * 0.012);
+              }
+              context.lineTo(w, h);
+              context.closePath();
+              context.fill();
+            }
+            break;
+          }
+          case 'rays': {
+            context.fillStyle = rgba(mode.accent2, 0.10);
+            const cx = w / 2;
+            const cy = -h * 0.08;
+            const rot = t * 0.05;
+            for (let i = 0; i < 12; i += 2) {
+              const a0 = rot + (i / 12) * Math.PI * 2;
+              const a1 = rot + ((i + 1) / 12) * Math.PI * 2;
+              context.beginPath();
+              context.moveTo(cx, cy);
+              context.lineTo(cx + Math.cos(a0) * h, cy + Math.sin(a0) * h);
+              context.lineTo(cx + Math.cos(a1) * h, cy + Math.sin(a1) * h);
+              context.closePath();
+              context.fill();
+            }
+            break;
+          }
+          case 'stripes': {
+            context.fillStyle = rgba(mode.accent2, 0.12);
+            const step = w * 0.16;
+            const off = (drift * 0.7) % (step * 2);
+            for (let x = -h; x < w + h; x += step * 2) {
+              context.beginPath();
+              context.moveTo(x + off, 0);
+              context.lineTo(x + off + step, 0);
+              context.lineTo(x + off + step - h * 0.35, h);
+              context.lineTo(x + off - h * 0.35, h);
+              context.closePath();
+              context.fill();
+            }
+            break;
+          }
+          case 'blobs': {
+            const blobs = [
+              [0.12, 0.16, 0.085, mode.accent2, 0.20],
+              [0.90, 0.32, 0.07, mode.accent, 0.16],
+              [0.88, 0.90, 0.11, mode.accent2, 0.18],
+              [0.08, 0.88, 0.075, mode.accent, 0.14],
+            ];
+            blobs.forEach(([fx, fy, fr, col, al], i) => {
+              const bx = (fx + Math.sin(t * 0.5 + i * 1.7) * 0.012) * w;
+              const by = (fy + Math.cos(t * 0.4 + i) * 0.01) * h;
+              const br = fr * w;
+              const rg = context.createRadialGradient(bx, by, 0, bx, by, br);
+              rg.addColorStop(0, rgba(col, al));
+              rg.addColorStop(1, rgba(col, 0));
+              context.fillStyle = rg;
+              context.fillRect(bx - br, by - br, br * 2, br * 2);
+            });
+            break;
+          }
+          default: break;
+        }
+        context.restore();
+      }
+
+      // Draws the product as a free object: transparent cut-outs float with a
+      // soft shadow; opaque photos get a sticker card (white frame + tilt).
+      function drawMotionProduct(image, mode, scene, index, count, localTime, t, w, h) {
+        const isEnd = index === count - 1 && count > 1;
+        const stageH = h * (isEnd ? 0.33 : 0.50);
+        const stageW = w * (isEnd ? 0.52 : 0.74);
+        const fit = Math.min(stageW / image.width, stageH / image.height);
+        const iw = image.width * fit;
+        const ih = image.height * fit;
+        const cx = w / 2;
+        const cy = isEnd ? h * 0.315 : h * 0.565;
+        const e = clamp(localTime / 0.55, 0, 1);
+        let scale = 1;
+        let dx = 0;
+        let dy = 0;
+        if (mode.enter === 'pop') scale = Math.max(0.01, easeOutBack(e));
+        else if (mode.enter === 'rise') { scale = 0.92 + 0.08 * easeOut(e); dy = (1 - easeOut(e)) * h * 0.05; }
+        else if (mode.enter === 'slide') { dx = (1 - easeOut(e)) * w * 0.38 * (index % 2 ? -1 : 1); }
+        else if (mode.enter === 'zoom') scale = 0.68 + 0.32 * easeOut(e);
+        const bobPhase = Math.sin(t * 4.4);
+        const bob = bobPhase * h * 0.006;
+        const tilt = bobPhase * 1.3;
+        // Ground shadow, synced with the bob.
+        context.save();
+        context.fillStyle = `rgba(15,23,42,${0.20 - 0.05 * (0.5 + 0.5 * bobPhase)})`;
+        context.beginPath();
+        context.ellipse(cx + dx, cy + ih * scale / 2 + h * 0.022, iw * scale * 0.31, h * 0.011, 0, 0, Math.PI * 2);
+        context.fill();
+        context.restore();
+
+        context.save();
+        context.translate(cx + dx, cy + bob + dy);
+        context.rotate((tilt * Math.PI) / 180);
+        context.scale(scale, scale);
+        if (imageAlpha.get(scene.image)) {
+          context.shadowColor = 'rgba(15,23,42,0.25)';
+          context.shadowBlur = w * 0.03;
+          context.shadowOffsetY = h * 0.008;
+          context.drawImage(image, -iw / 2, -ih / 2, iw, ih);
+        } else {
+          const pad = w * 0.016;
+          context.shadowColor = 'rgba(15,23,42,0.30)';
+          context.shadowBlur = w * 0.035;
+          context.shadowOffsetY = h * 0.01;
+          context.fillStyle = '#ffffff';
+          roundRect(-iw / 2 - pad, -ih / 2 - pad, iw + pad * 2, ih + pad * 2, w * 0.03);
+          context.fill();
+          context.shadowColor = 'transparent';
+          context.save();
+          roundRect(-iw / 2, -ih / 2, iw, ih, w * 0.02);
+          context.clip();
+          context.drawImage(image, -iw / 2, -ih / 2, iw, ih);
+          context.restore();
+        }
+        context.restore();
+      }
+
+      function kineticLines(text, maxWidth, fontSize) {
+        context.font = `800 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
+        const words = String(text || '').split(/\s+/).filter(Boolean);
+        const lines = [];
+        let line = [];
+        for (const word of words) {
+          const trial = [...line, word].join(' ');
+          if (line.length && context.measureText(trial).width > maxWidth) {
+            lines.push(line);
+            line = [word];
+          } else {
+            line.push(word);
+          }
+        }
+        if (line.length) lines.push(line);
+        return lines.slice(0, 3);
+      }
+
+      // Kinetic headline: each word animates in with a stagger.
+      function drawKineticText(text, mode, centerX, topY, w, localTime, fontSize, color) {
+        const lines = kineticLines(text, w * 0.86, fontSize);
+        if (!lines.length) return 0;
+        const lineHeight = fontSize * 1.22;
+        const spaceW = context.measureText(' ').width;
+        context.save();
+        context.textBaseline = 'alphabetic';
+        let wordIndex = 0;
+        lines.forEach((words, li) => {
+          const widths = words.map((word) => context.measureText(word).width);
+          const total = widths.reduce((a, b) => a + b, 0) + spaceW * (words.length - 1);
+          let x = centerX - total / 2;
+          const baseY = topY + fontSize * 0.92 + li * lineHeight;
+          words.forEach((word, wi) => {
+            const delay = wordIndex * 0.07;
+            wordIndex += 1;
+            const lt = localTime - delay;
+            context.save();
+            if (mode.textFx === 'type') {
+              const reveal = clamp(lt / 0.3, 0, 1);
+              context.globalAlpha = reveal;
+              context.beginPath();
+              context.rect(x - 4, baseY - fontSize, (widths[wi] + 8) * reveal, fontSize * 1.5);
+              context.clip();
+              context.fillStyle = color;
+              context.fillText(word, x, baseY);
+            } else if (mode.textFx === 'slide') {
+              const p = easeOut(clamp(lt / 0.4, 0, 1));
+              context.globalAlpha = p;
+              context.translate(0, (1 - p) * fontSize * 0.45);
+              context.fillStyle = color;
+              context.fillText(word, x, baseY);
+            } else { // pop
+              const p = easeOutBack(clamp(lt / 0.38, 0, 1));
+              context.globalAlpha = clamp(p * 1.6, 0, 1);
+              context.translate(x + widths[wi] / 2, baseY);
+              context.scale(Math.max(0.01, p), Math.max(0.01, p));
+              context.fillStyle = color;
+              context.fillText(word, -widths[wi] / 2, 0);
+            }
+            context.restore();
+            x += widths[wi] + spaceW;
+          });
+        });
+        context.restore();
+        return lines.length * lineHeight;
+      }
+
+      function drawChip(text, mode, cx, cy, w, localTime, delay) {
+        const p = easeOutBack(clamp((localTime - delay) / 0.4, 0, 1));
+        if (p <= 0 || !text) return;
+        const fontSize = Math.round(w * 0.034);
+        context.save();
+        context.font = `700 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
+        const tw = Math.min(context.measureText(text.toUpperCase()).width, w * 0.7);
+        const pillW = tw + fontSize * 1.7;
+        const pillH = fontSize * 1.9;
+        context.globalAlpha = clamp(p * 1.7, 0, 1);
+        context.translate(cx, cy);
+        context.scale(Math.max(0.01, 0.6 + 0.4 * p), Math.max(0.01, 0.6 + 0.4 * p));
+        context.fillStyle = mode.accent;
+        roundRect(-pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
+        context.fill();
+        context.fillStyle = mode.dark || mode.accent !== mode.ink ? '#ffffff' : '#ffffff';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillText(text.toUpperCase(), 0, 1, w * 0.7);
+        context.restore();
+      }
+
+      function drawMotionEndcard(scene, mode, localTime, sceneDur, t, w, h) {
+        // Product name as the hero line.
+        const name = data.productName || scene.title || '';
+        drawKineticText(name, mode, w / 2, h * 0.50, w, localTime, Math.round(w * 0.082), mode.ink);
+        const cta = (scene.onScreenText || '').trim();
+        if (cta) {
+          const pulse = 1 + 0.03 * Math.sin(t * 8.8);
+          const p = easeOutBack(clamp((localTime - 0.25) / 0.45, 0, 1));
+          if (p > 0) {
+            const ctaSize = Math.round(w * 0.042);
+            context.save();
+            context.font = `700 ${ctaSize}px 'Segoe UI', Arial, sans-serif`;
+            const tw = Math.min(context.measureText(cta).width, w * 0.78);
+            const pillW = (tw + ctaSize * 2.3) * Math.max(0.01, p) * pulse;
+            const pillH = ctaSize * 2.2 * Math.max(0.01, p) * pulse;
+            context.globalAlpha = clamp(p * 1.7, 0, 1);
+            context.fillStyle = mode.accent;
+            roundRect(w / 2 - pillW / 2, h * 0.665 - pillH / 2, pillW, pillH, pillH / 2);
+            context.fill();
+            context.fillStyle = '#ffffff';
+            context.textAlign = 'center';
+            context.textBaseline = 'middle';
+            context.fillText(cta, w / 2, h * 0.665 + 1, w * 0.78);
+            context.restore();
+          }
+          // Arrow to the bottom-left corner, where TikTok's cart button sits.
+          const arrowP = easeOut(clamp((localTime - 0.45) / 0.4, 0, 1));
+          if (arrowP > 0) {
+            const bob = Math.sin(t * 4.2) * h * 0.006;
+            const tipX = w * 0.075;
+            const tipY = h * 0.9 + bob;
+            const len = w * 0.06;
+            context.save();
+            context.globalAlpha = arrowP;
+            context.strokeStyle = mode.accent;
+            context.lineWidth = Math.max(5, w * 0.012);
+            context.lineCap = 'round';
+            context.lineJoin = 'round';
+            context.beginPath();
+            context.moveTo(tipX + len, tipY - len);
+            context.lineTo(tipX, tipY);
+            context.stroke();
+            context.beginPath();
+            context.moveTo(tipX + len * 0.75, tipY);
+            context.lineTo(tipX, tipY);
+            context.lineTo(tipX, tipY - len * 0.75);
+            context.stroke();
+            context.restore();
+          }
+        }
+        if (mode.confetti) {
+          const colors = [mode.accent, mode.accent2, '#ffffff', mode.ink];
+          for (let i = 0; i < 22; i += 1) {
+            const fx = ((i * 137) % 100) / 100 * w;
+            const fy = 260 + ((i * 89) % 300);
+            const speed = 60 + (i * 31) % 60;
+            const yy = (fy + Math.max(0, t - 0) * speed * 0.4) % (h * 0.92);
+            context.save();
+            context.globalAlpha = 0.55;
+            context.fillStyle = colors[i % colors.length];
+            const s = 6 + (i % 4) * 3;
+            roundRect(fx, yy, s, s * 0.62, 3);
+            context.fill();
+            context.restore();
+          }
+        }
+      }
+
+      function drawMotionScene(scene, index, localTime, t, mode, alpha = 1, offsetX = 0, clipW = null) {
+        const w = canvas.width;
+        const h = canvas.height;
+        const count = data.scenes.length;
+        const isEnd = index === count - 1 && count > 1;
+        context.save();
+        context.globalAlpha = alpha;
+        if (clipW !== null) {
+          context.beginPath();
+          context.rect(0, 0, clipW, h);
+          context.clip();
+        }
+        context.translate(offsetX, 0);
+        drawMotionBg(mode, t, w, h);
+        const image = images.get(scene.image);
+        if (image) drawMotionProduct(image, mode, scene, index, count, localTime, t, w, h);
+        if (isEnd) {
+          drawMotionEndcard(scene, mode, localTime, scene.duration, t, w, h);
+        } else if (index === 0) {
+          drawChip(data.productName, mode, w / 2, h * 0.075, w, localTime, 0.05);
+          drawKineticText(scene.onScreenText || scene.title, mode, w / 2, h * 0.115, w, localTime, Math.round(w * 0.088), mode.ink);
+        } else {
+          if (scene.title && scene.title !== scene.onScreenText) {
+            drawChip(scene.title, mode, w / 2, h * 0.80, w, localTime, 0.1);
+          }
+          drawKineticText(scene.onScreenText || scene.title, mode, w / 2, h * 0.845, w, localTime, Math.round(w * 0.066), mode.ink);
+        }
+        context.restore();
+      }
+
+      function renderMotion(t, mode) {
+        const w = canvas.width;
+        const h = canvas.height;
+        let cursor = 0;
+        let index = 0;
+        for (; index < data.scenes.length - 1; index += 1) {
+          if (t < cursor + data.scenes[index].duration) break;
+          cursor += data.scenes[index].duration;
+        }
+        const scene = data.scenes[index];
+        const localTime = t - cursor;
+        const transitionLength = Math.min(0.45, scene.duration * 0.2);
+        if (index > 0 && mode.transition !== 'cut' && localTime < transitionLength) {
+          const amount = smooth(localTime / transitionLength);
+          const previous = data.scenes[index - 1];
+          if (mode.transition === 'fade') {
+            drawMotionScene(previous, index - 1, previous.duration, t, mode, 1);
+            drawMotionScene(scene, index, localTime, t, mode, amount);
+          } else if (mode.transition === 'slide') {
+            drawMotionScene(previous, index - 1, previous.duration, t, mode, 1, -amount * w * 0.25);
+            drawMotionScene(scene, index, localTime, t, mode, 1, (1 - amount) * w);
+          } else { // wipe
+            drawMotionScene(previous, index - 1, previous.duration, t, mode, 1);
+            drawMotionScene(scene, index, localTime, t, mode, 1, 0, amount * w);
+          }
+        } else {
+          drawMotionScene(scene, index, localTime, t, mode, 1);
+        }
+        // Progress bar in the mode accent.
+        if (data.durationSeconds) {
+          const p = clamp(t / data.durationSeconds, 0, 1);
+          const bh = Math.max(3, h * 0.0035);
+          context.save();
+          context.fillStyle = mode.dark ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.15)';
+          context.fillRect(0, h - bh, w, bh);
+          context.fillStyle = mode.accent;
+          context.fillRect(0, h - bh, w * p, bh);
+          context.restore();
+        }
+      }
+
       // ---------- scene ----------
       function drawScene(scene, index, progress, localTime, alpha = 1, offsetX = 0) {
         const width = canvas.width;
@@ -411,6 +864,8 @@
 
       function render(time) {
         const t = clamp(time, 0, data.durationSeconds - 0.001);
+        const mm = motionMode();
+        if (mm) { renderMotion(t, mm); return; }
         let cursor = 0;
         let index = 0;
         for (; index < data.scenes.length - 1; index += 1) {
@@ -463,6 +918,19 @@
           ]);
           images.set(src, image);
         }));
+        // Detect transparent cut-outs once: they float as free objects,
+        // opaque photos get the sticker-card treatment in motion modes.
+        for (const [src, image] of images) {
+          try {
+            const probe = document.createElement('canvas');
+            probe.width = 48; probe.height = 48;
+            const pctx = probe.getContext('2d', { willReadFrequently: true });
+            pctx.drawImage(image, 0, 0, 48, 48);
+            const px = pctx.getImageData(0, 0, 48, 48).data;
+            const cornerAlpha = [px[3], px[47 * 4 + 3], px[47 * 48 * 4 + 3], px[(47 * 48 + 47) * 4 + 3]];
+            imageAlpha.set(src, Math.min(...cornerAlpha) < 200);
+          } catch { imageAlpha.set(src, false); }
+        }
         // Font readiness is nice-to-have; do not block rendering on it.
         await Promise.race([
           document.fonts.ready,

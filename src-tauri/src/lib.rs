@@ -107,6 +107,7 @@ struct RenderDemoData {
     product_name: String,
     duration_seconds: u32,
     scenes: Vec<RenderDemoScene>,
+    motion_mode: String,
 }
 
 #[derive(Serialize)]
@@ -244,6 +245,8 @@ struct AffiliateWorkflow {
     #[serde(default)]
     audio: AffiliateAudioSettings,
     status: String,
+    #[serde(default)]
+    motion_mode: String,
 }
 
 #[derive(Deserialize)]
@@ -1605,10 +1608,33 @@ fn prepare_render_job(
             )?);
         }
 
+        // Motion-graphic modes (see MOTION_MODES in render-demo.html) render
+        // the product as a floating object; anything unknown falls back to
+        // the classic full-frame photo renderer.
+        const MOTION_MODES: [&str; 20] = [
+            "pastel-pop", "biru-segar", "pink-manis", "kuning-ceria",
+            "mint-tenang", "lavender-lembut", "senja-oranye", "mono-elegan",
+            "neon-malam", "krim-vintage", "merah-berani", "awan-lembut",
+            "permen", "tropis", "emas-premium", "putih-bersih", "fajar",
+            "elektrik", "stroberi", "kopi-susu",
+        ];
+        let motion_mode = if MOTION_MODES.contains(&workflow.motion_mode.as_str()) {
+            workflow.motion_mode.clone()
+        } else {
+            "classic".to_string()
+        };
+        if motion_mode != "classic" && !(15..=25).contains(&duration_seconds) {
+            return Err(
+                "Motion graphic videos must total 15-25 seconds. Adjust the storyboard duration before rendering."
+                    .to_string(),
+            );
+        }
+
         let data = RenderDemoData {
             product_name: workflow.product.product_name.clone(),
             duration_seconds,
             scenes: render_scenes,
+            motion_mode,
         };
         let data_json = serde_json::to_vec_pretty(&data)
             .map_err(|error| format!("Could not prepare render data: {error}"))?;

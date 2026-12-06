@@ -4,7 +4,7 @@ export type AffiliateStage = 'product' | 'script' | 'storyboard' | 'preview'
 export type AffiliateWorkflowStep = AffiliateStage | 'render'
 export type CameraMovement = 'zoom' | 'pan' | 'static'
 export type SceneTransition = 'cut' | 'fade' | 'dissolve'
-export type VideoDuration = 15 | 30 | 60
+export type VideoDuration = 15 | 20 | 30 | 60
 
 export interface ProductBrief {
   productName: string
@@ -76,6 +76,7 @@ export interface AffiliateWorkflow {
   script: AdScript | null
   scenes: StoryboardScene[]
   audio: AffiliateAudioSettings
+  motionMode?: string
   status: AffiliateStage
 }
 
@@ -122,6 +123,7 @@ export function emptyAffiliateWorkflow(productName = '', description = ''): Affi
     photos: [],
     script: null,
     scenes: [],
+    motionMode: 'classic',
     audio: {
       voiceOver: null,
       music: null,
