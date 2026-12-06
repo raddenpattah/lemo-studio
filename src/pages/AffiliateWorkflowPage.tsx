@@ -26,6 +26,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useProjects } from '../context/useProjects'
 import { generateDemoScript, generateDemoStoryboard } from '../lib/affiliateGenerator'
 import {
+  generateBriefWithGemini,
   generateScriptWithGemini,
   generateStoryboardWithGemini,
   hasGeminiApiKey,
@@ -636,6 +637,56 @@ export function AffiliateWorkflowPage() {
     }
   }
 
+  async function autofillBrief() {
+    if (!geminiReady) {
+      setGenerationNote('Isi API key Gemini dulu di Settings & AI providers untuk memakai isi otomatis.')
+      return
+    }
+    if (!workflow.product.productName.trim()) {
+      setGenerationNote('Isi nama produk dulu \u2014 dari nama dan foto, AI akan melengkapi kolom lainnya.')
+      return
+    }
+    setGenerating(true)
+    setGenerationNote(null)
+    try {
+      const firstPhoto = workflow.photos[0]
+      const preview = firstPhoto ? previews[firstPhoto.id] : undefined
+      const draft = await generateBriefWithGemini(
+        workflow,
+        preview && preview.startsWith('data:') ? preview : undefined,
+      )
+      const fields: Array<[keyof typeof draft, string]> = [
+        ['category', 'kategori'],
+        ['description', 'deskripsi'],
+        ['features', 'fitur'],
+        ['targetAudience', 'target penonton'],
+        ['callToAction', 'call to action'],
+      ]
+      const nextProduct = { ...workflow.product }
+      const filled: string[] = []
+      for (const [field, label] of fields) {
+        if (!workflow.product[field].trim() && draft[field].trim()) {
+          nextProduct[field] = draft[field]
+          filled.push(label)
+        }
+      }
+      const nextWorkflow = { ...workflow, product: nextProduct }
+      setWorkflow(nextWorkflow)
+      await persist('product', nextWorkflow)
+      setGenerationNote(
+        filled.length
+          ? `AI mengisi: ${filled.join(', ')}. Ini masih draf \u2014 periksa keakuratannya, terutama fitur produk. Harga tidak pernah diisi AI.`
+          : 'Semua kolom sudah terisi \u2014 tidak ada yang ditimpa AI.',
+      )
+    } catch (cause) {
+      setGenerationNote(
+        `Isi otomatis gagal (${cause instanceof Error ? cause.message : 'error tidak dikenal'}). Isi manual seperti biasa.`,
+      )
+    } finally {
+      setGenerating(false)
+    }
+  }
+
   async function generateScript() {
     setGenerating(true)
     setGenerationNote(null)
@@ -1046,8 +1097,21 @@ export function AffiliateWorkflowPage() {
             <span className="affiliate-section-index">01</span>
             <div>
               <h2>Tell us about the product.</h2>
-              <p>Only details you provide will be used in the demo script.</p>
+              <p>
+                Cukup isi nama produk dan tambahkan foto \u2014 sisanya bisa diisi otomatis oleh AI, lalu kamu periksa.
+              </p>
+              {generationNote && (
+                <p className="affiliate-facts-note" role="status">{generationNote}</p>
+              )}
             </div>
+            <button
+              className="button button-secondary"
+              disabled={saving || generating}
+              onClick={() => void autofillBrief()}
+              type="button"
+            >
+              <Sparkles size={14} /> {generating ? 'Mengisi\u2026' : 'Isi otomatis pakai AI'}
+            </button>
           </div>
 
           <div className="affiliate-form-grid">

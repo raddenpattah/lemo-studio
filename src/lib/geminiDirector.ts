@@ -2,6 +2,7 @@ import type {
   AdScript,
   AffiliateWorkflow,
   CameraMovement,
+  ProductBrief,
   SceneTransition,
   StoryboardScene,
 } from '../types/affiliate'
@@ -53,10 +54,21 @@ interface GeminiSchema {
   enum?: string[]
 }
 
-async function callGeminiJson<T>(prompt: string, responseSchema: GeminiSchema): Promise<T> {
+async function callGeminiJson<T>(
+  prompt: string,
+  responseSchema: GeminiSchema,
+  imageDataUrl?: string,
+): Promise<T> {
   const { apiKey, model } = getGeminiSettings()
   if (!apiKey) {
     throw new Error('Gemini API key belum diisi. Tambahkan di Settings & AI providers.')
+  }
+  const parts: Record<string, unknown>[] = [{ text: prompt }]
+  if (imageDataUrl) {
+    const match = /^data:([^;]+);base64,(.+)$/s.exec(imageDataUrl)
+    if (match) {
+      parts.push({ inlineData: { mimeType: match[1], data: match[2] } })
+    }
   }
   let response: Response
   try {
@@ -69,7 +81,7 @@ async function callGeminiJson<T>(prompt: string, responseSchema: GeminiSchema): 
           'x-goog-api-key': apiKey,
         },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [{ parts }],
           generationConfig: {
             temperature: 0.85,
             responseMimeType: 'application/json',
@@ -130,6 +142,73 @@ const honestyRules = [
   '- Bahasa Indonesia yang natural dan santai, seperti kreator TikTok asli — bukan bahasa iklan kaku.',
   '- Hindari kata-kata klise kosong seperti "revolusioner", "terbaik di dunia", "wajib punya" tanpa alasan konkret.',
 ].join('\n')
+
+// --- Brief auto-fill --------------------------------------------------------
+
+export type BriefDraft = Pick<
+  ProductBrief,
+  'category' | 'description' | 'features' | 'targetAudience' | 'callToAction'
+>
+
+const briefSchema: GeminiSchema = {
+  type: 'OBJECT',
+  properties: {
+    category: { type: 'STRING' },
+    description: { type: 'STRING' },
+    features: { type: 'STRING' },
+    targetAudience: { type: 'STRING' },
+    callToAction: { type: 'STRING' },
+  },
+  required: ['category', 'description', 'features', 'targetAudience', 'callToAction'],
+}
+
+/**
+ * Draft the still-empty brief fields from the product name, whatever the
+ * user already typed, and (when available) the first product photo.
+ * Price is deliberately never generated — it must come from the seller.
+ */
+export async function generateBriefWithGemini(
+  workflow: AffiliateWorkflow,
+  photoDataUrl?: string,
+): Promise<BriefDraft> {
+  const { product } = workflow
+  const known = [
+    `Nama produk: ${product.productName || '(belum diisi)'}`,
+    product.category ? `Kategori (dari pengguna): ${product.category}` : 'Kategori: (kosong)',
+    product.description ? `Deskripsi (dari pengguna): ${product.description}` : 'Deskripsi: (kosong)',
+    product.features ? `Fitur (dari pengguna): ${product.features}` : 'Fitur: (kosong)',
+    product.targetAudience ? `Target penonton (dari pengguna): ${product.targetAudience}` : 'Target penonton: (kosong)',
+    product.callToAction ? `Call to action (dari pengguna): ${product.callToAction}` : 'Call to action: (kosong)',
+    `Durasi video: ${product.duration} detik`,
+  ].join('\n')
+  const prompt = [
+    'Kamu adalah asisten riset produk untuk video afiliasi berbahasa Indonesia.',
+    'Lengkapi draf brief produk berikut berdasarkan nama produk, isian pengguna, dan foto produk bila terlampir.',
+    '',
+    known,
+    '',
+    'ATURAN KERAS:',
+    '- Informasi dari pengguna adalah fakta; jangan diubah maknanya.',
+    '- Untuk kolom kosong, tulis draf yang masuk akal untuk JENIS produk ini dan konsisten dengan foto. Ini draf awal yang akan diperiksa manusia — tetap hindari klaim spesifik yang tidak bisa diverifikasi: jangan mengarang harga, angka/spesifikasi teknis, sertifikasi, garansi, atau klaim medis/kesehatan.',
+    '- features: 3-5 baris, satu fitur per baris, tanpa nomor atau bullet. Fokus pada manfaat yang relevan untuk pembeli.',
+    '- description: 2-3 kalimat natural tentang produk dan kegunaannya.',
+    '- category: kategori produk singkat, misalnya "Skincare", "Dapur", "Fashion".',
+    '- targetAudience: siapa yang paling cocok membeli, 1 frasa singkat.',
+    '- callToAction: 1 kalimat ajakan ringan khas video afiliasi, misalnya mengajak cek keranjang/link produk.',
+    '- Bahasa Indonesia yang natural.',
+    '',
+    'Balas HANYA dengan JSON sesuai skema.',
+  ].join('\n')
+
+  const result = await callGeminiJson<BriefDraft>(prompt, briefSchema, photoDataUrl)
+  return {
+    category: String(result.category ?? '').trim(),
+    description: String(result.description ?? '').trim(),
+    features: String(result.features ?? '').trim(),
+    targetAudience: String(result.targetAudience ?? '').trim(),
+    callToAction: String(result.callToAction ?? '').trim(),
+  }
+}
 
 // --- Script -----------------------------------------------------------------
 
