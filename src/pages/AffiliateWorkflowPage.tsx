@@ -16,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Scissors,
   Sparkles,
   Trash2,
   Upload,
@@ -39,6 +40,7 @@ import {
 } from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
 import { MOTION_MODES, isMotionMode } from '../lib/motionModes'
+import { isCutoutFileName, removePhotoBackground } from '../lib/backgroundRemoval'
 import {
   adaptAffiliateWorkflowToProductionSpecification,
   createAffiliateSpecificationRequest,
@@ -79,6 +81,7 @@ import {
   type NewAffiliateAudioUpload,
   type NewProductPhoto,
   type ProductBrief,
+  type ProductPhoto,
   type SceneTransition,
   type StoryboardScene,
   type SceneStyle,
@@ -217,6 +220,9 @@ export function AffiliateWorkflowPage() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(desktop ? null : browserOnlyMessage)
   const [photoError, setPhotoError] = useState<string | null>(null)
+  const [cutoutPhotoId, setCutoutPhotoId] = useState<string | null>(null)
+  const [cutoutProgress, setCutoutProgress] = useState(0)
+  const [cutoutNote, setCutoutNote] = useState<string | null>(null)
   const [audioError, setAudioError] = useState<string | null>(null)
   const [sceneError, setSceneError] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
@@ -464,6 +470,51 @@ export function AffiliateWorkflowPage() {
       ...current,
       ...Object.fromEntries(accepted.map(({ id, file }) => [id, file])),
     }))
+  }
+
+  async function makeCutout(photo: ProductPhoto) {
+    if (cutoutPhotoId) return
+    if (workflow.photos.length >= maxPhotos) {
+      setPhotoError(`You can add up to ${maxPhotos} product photos.`)
+      return
+    }
+    setCutoutPhotoId(photo.id)
+    setCutoutProgress(0)
+    setCutoutNote(null)
+    setPhotoError(null)
+    try {
+      let sourceUrl = previews[photo.id]
+      let revokeSource = false
+      if (!sourceUrl && currentProjectId) {
+        sourceUrl = await readAffiliatePhoto(currentProjectId, photo.id)
+        revokeSource = true
+      }
+      if (!sourceUrl) throw new Error('foto sumber tidak bisa dibaca')
+      const sourceBlob = await (await fetch(sourceUrl)).blob()
+      if (revokeSource) URL.revokeObjectURL(sourceUrl)
+      const cutoutBlob = await removePhotoBackground(sourceBlob, setCutoutProgress)
+      if (cutoutBlob.size > maxPhotoSize) throw new Error('hasil potongan melebihi 8 MB')
+      const baseName = photo.fileName.replace(/\.[^.]+$/, '')
+      const file = new File([cutoutBlob], `${baseName}-cutout.png`, { type: 'image/png' })
+      const id = crypto.randomUUID()
+      const preview = URL.createObjectURL(file)
+      previewUrls.current.push(preview)
+      setWorkflow((current) => ({
+        ...current,
+        photos: [...current.photos, { id, fileName: file.name, contentType: 'image/png' }],
+      }))
+      setPreviews((current) => ({ ...current, [id]: preview }))
+      setUploads((current) => ({ ...current, [id]: file }))
+      setCutoutNote(
+        `Latar "${photo.fileName}" berhasil dilepas — potongannya ditambahkan sebagai foto baru. Pilih foto potongan itu untuk adegan storyboard supaya produknya melayang di mode motion.`,
+      )
+    } catch (cause) {
+      setCutoutNote(
+        `Gagal melepas latar (${cause instanceof Error ? cause.message : 'error tidak dikenal'}). Foto asli tetap bisa dipakai — di mode motion ia tampil sebagai kartu stiker.`,
+      )
+    } finally {
+      setCutoutPhotoId(null)
+    }
   }
 
   function removePhoto(photoId: string) {
@@ -1290,6 +1341,7 @@ export function AffiliateWorkflowPage() {
               />
             </label>
             {photoError && <div className="form-error" role="alert">{photoError}</div>}
+            {cutoutNote && <p className="affiliate-facts-note" role="status">{cutoutNote}</p>}
             {workflow.photos.length ? (
               <div className="affiliate-photo-grid">
                 {workflow.photos.map((photo) => (
@@ -1308,6 +1360,16 @@ export function AffiliateWorkflowPage() {
                     >
                       <X size={14} />
                     </button>
+                    {!isCutoutFileName(photo.fileName) && (
+                      <button
+                        className="affiliate-photo-cutout"
+                        disabled={cutoutPhotoId !== null || saving}
+                        onClick={() => void makeCutout(photo)}
+                        type="button"
+                      >
+                        <Scissors size={12} /> {cutoutPhotoId === photo.id ? `Melepas latar… ${cutoutProgress}%` : 'Lepas latar'}
+                      </button>
+                    )}
                   </article>
                 ))}
               </div>

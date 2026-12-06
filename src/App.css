@@ -4622,3 +4622,22 @@ select:focus-visible {
 /* Motion-graphic mode picker in the storyboard summary bar */
 .affiliate-mode-picker { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .affiliate-mode-picker select { padding: 6px 10px; border-radius: 8px; border: 1px solid #d4d4d8; font: inherit; background: transparent; }
+
+.affiliate-photo-cutout {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 6px 8px 8px;
+  padding: 4px 9px;
+  border: 1px solid #343536;
+  border-radius: 999px;
+  background: #17181a;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.affiliate-photo-cutout:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
