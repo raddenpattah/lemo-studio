@@ -344,6 +344,34 @@
           context.fillText(cta, width / 2, pillY + pillH / 2 + 1, width * 0.8);
           context.restore();
         }
+
+        // Animated arrow pointing at the bottom-left corner — where the
+        // shopping cart button sits in TikTok — backing up the CTA text.
+        const arrowEnter = easeOut((localTime - 0.3) / 0.5);
+        if (arrowEnter > 0) {
+          const bob = Math.sin(localTime * 4.2) * height * 0.006;
+          const tipX = width * 0.075;
+          const tipY = height * 0.9 + bob;
+          const len = width * 0.06;
+          context.save();
+          context.globalAlpha = alpha * arrowEnter;
+          context.strokeStyle = ACCENT;
+          context.lineWidth = Math.max(5, width * 0.012);
+          context.lineCap = 'round';
+          context.lineJoin = 'round';
+          context.shadowColor = 'rgba(0,0,0,0.5)';
+          context.shadowBlur = 12;
+          context.beginPath();
+          context.moveTo(tipX + len, tipY - len);
+          context.lineTo(tipX, tipY);
+          context.stroke();
+          context.beginPath();
+          context.moveTo(tipX + len * 0.75, tipY);
+          context.lineTo(tipX, tipY);
+          context.lineTo(tipX, tipY - len * 0.75);
+          context.stroke();
+          context.restore();
+        }
         context.restore();
       }
 
