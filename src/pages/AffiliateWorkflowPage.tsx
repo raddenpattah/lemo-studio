@@ -1398,9 +1398,14 @@ export function AffiliateWorkflowPage() {
                 onChange={(event) => setWorkflow((current) => ({ ...current, motionMode: event.target.value }))}
                 value={workflow.motionMode ?? 'classic'}
               >
-                {MOTION_MODES.map((mode) => (
-                  <option key={mode.id} value={mode.id}>{mode.label}</option>
-                ))}
+                <optgroup label="Motion Graphic 2D">
+                  {MOTION_MODES.filter((mode) => mode.id !== 'classic').map((mode) => (
+                    <option key={mode.id} value={mode.id}>{mode.label}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="Gaya Klasik">
+                  <option value="classic">Klasik — foto layar penuh</option>
+                </optgroup>
               </select>
             </label>
           </div>
