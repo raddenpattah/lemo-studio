@@ -31,8 +31,10 @@ import {
   generateScriptWithGemini,
   generateStoryboardWithGemini,
   getTtsVoice,
+  hasSavedTtsVoice,
   hasGeminiApiKey,
   saveTtsVoice,
+  suggestTtsVoice,
   ttsVoiceOptions,
 } from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
@@ -219,6 +221,15 @@ export function AffiliateWorkflowPage() {
   const [sceneError, setSceneError] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
   const [ttsVoice, setTtsVoice] = useState<string>(() => getTtsVoice())
+  const ttsTouchedRef = useRef(false)
+  // Until the user picks a voice themselves (or has one saved), preselect
+  // the voice that matches the product's audience — female for women's
+  // products, male for men's.
+  useEffect(() => {
+    if (ttsTouchedRef.current || hasSavedTtsVoice()) return
+    const suggestion = suggestTtsVoice(workflow)
+    if (suggestion) setTtsVoice(suggestion)
+  }, [workflow.product])
   const [generatingTts, setGeneratingTts] = useState(false)
   const [ttsMessage, setTtsMessage] = useState<string | null>(null)
   const [generationNote, setGenerationNote] = useState<string | null>(null)
@@ -1649,6 +1660,7 @@ export function AffiliateWorkflowPage() {
                     <select
                       aria-label="Pilih suara AI"
                       onChange={(event) => {
+                        ttsTouchedRef.current = true
                         setTtsVoice(event.target.value)
                         saveTtsVoice(event.target.value)
                       }}
@@ -1659,6 +1671,9 @@ export function AffiliateWorkflowPage() {
                       ))}
                     </select>
                   </label>
+                  {suggestTtsVoice(workflow) && !hasSavedTtsVoice() && (
+                    <p className="affiliate-facts-note">Suara di atas disarankan otomatis dari target penonton produk — ganti saja kalau kurang cocok.</p>
+                  )}
                   <button
                     className="button button-secondary"
                     disabled={generatingTts || saving}

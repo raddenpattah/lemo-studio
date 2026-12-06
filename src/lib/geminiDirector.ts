@@ -253,6 +253,30 @@ export function saveTtsVoice(name: string) {
   localStorage.setItem(ttsVoiceStorageKey, name)
 }
 
+export function hasSavedTtsVoice(): boolean {
+  if (typeof localStorage === 'undefined') return false
+  const saved = localStorage.getItem(ttsVoiceStorageKey)
+  return ttsVoiceOptions.some((voice) => voice.name === saved)
+}
+
+const femaleVoiceSignals = ['wanita', 'cewek', 'perempuan', 'ibu', 'mama', 'bunda', 'istri', 'putri']
+const maleVoiceSignals = ['pria', 'cowok', 'cowo', 'laki-laki', 'lelaki', 'bapak', 'ayah', 'suami', 'putra']
+
+/**
+ * Suggest a narration voice matching the product's audience: women's
+ * products get a female voice, men's products a male one. Returns null when
+ * the brief gives no clear signal, so the caller's default applies.
+ */
+export function suggestTtsVoice(workflow: AffiliateWorkflow): string | null {
+  const { product } = workflow
+  const text = `${product.targetAudience} ${product.category} ${product.productName}`.toLowerCase()
+  const female = femaleVoiceSignals.some((word) => text.includes(word))
+  const male = maleVoiceSignals.some((word) => text.includes(word))
+  if (male && !female) return 'Puck'
+  if (female && !male) return 'Kore'
+  return null
+}
+
 // Dedicated TTS models — the regular Flash models cannot return audio.
 // Tried in order; a 404 (model retired / not enabled for this key) moves on
 // to the next candidate.
