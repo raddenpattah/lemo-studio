@@ -17,15 +17,19 @@
       const context = canvas.getContext('2d', { alpha: false });
       let data;
       let images;
+      let sceneMeta = [];
 
       const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-      const ease = (value) => {
-        const t = clamp(value, 0, 1);
-        return t * t * (3 - 2 * t);
-      };
+      const smooth = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
+      const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+      const easeInOut = (t) => { const x = clamp(t, 0, 1); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 
-      function drawWrappedText(text, x, y, maxWidth, lineHeight) {
-        const words = text.split(/\s+/).filter(Boolean);
+      const ACCENT = '#f0d7b6';
+      const INK = '#fffaf2';
+
+      // ---------- text layout ----------
+      function wrapLines(text, maxWidth, maxLines) {
+        const words = String(text || '').split(/\s+/).filter(Boolean);
         const lines = [];
         let line = '';
         for (const word of words) {
@@ -38,56 +42,195 @@
           }
         }
         if (line) lines.push(line);
-        lines.slice(0, 4).forEach((item, index) => {
-          context.fillText(item, x, y + index * lineHeight, maxWidth);
-        });
+        return lines.slice(0, maxLines);
       }
 
-      function drawScene(scene, progress, alpha = 1) {
+      function layoutSceneText(scene, width, height) {
+        const text = scene.onScreenText || scene.title || '';
+        const inset = width * 0.085;
+        const maxWidth = width - inset * 2;
+        let fontSize = Math.round(width * 0.062);
+        let lines = [];
+        // Shrink the font until the text fits in at most 3 lines.
+        for (let size = fontSize; size >= width * 0.036; size -= 2) {
+          context.font = `800 ${size}px 'Segoe UI', Arial, sans-serif`;
+          lines = wrapLines(text, maxWidth, 3);
+          const longest = Math.max(...lines.map((l) => context.measureText(l).width), 0);
+          if (lines.length <= 3 && longest <= maxWidth) { fontSize = size; break; }
+          fontSize = size;
+        }
+        return { text, lines, fontSize, lineHeight: fontSize * 1.22, inset, maxWidth };
+      }
+
+      // ---------- camera ----------
+      function cameraFor(scene, index, progress) {
+        const p = easeInOut(progress);
+        switch (scene.cameraMovement) {
+          case 'zoom': {
+            // Alternate direction per scene so consecutive zooms feel different.
+            const inward = index % 2 === 0;
+            const scale = inward ? 1.02 + 0.14 * p : 1.16 - 0.14 * p;
+            return { scale, offsetX: 0, offsetY: 0 };
+          }
+          case 'pan': {
+            const dir = index % 2 === 0 ? 1 : -1;
+            return {
+              scale: 1.13,
+              offsetX: dir * (p - 0.5) * 0.09,
+              offsetY: (0.5 - p) * 0.03,
+            };
+          }
+          default: { // static: barely-there breathing drift so the frame is not dead
+            return { scale: 1.015 + 0.025 * p, offsetX: 0, offsetY: 0 };
+          }
+        }
+      }
+
+      function drawPhoto(image, width, height, camera) {
+        const fit = Math.max(width / image.width, height / image.height);
+        const scale = fit * camera.scale;
+        const w = image.width * scale;
+        const h = image.height * scale;
+        const x = (width - w) / 2 + camera.offsetX * width;
+        const y = (height - h) / 2 + camera.offsetY * height;
+        context.save();
+        try { context.filter = 'saturate(1.06) contrast(1.03)'; } catch { /* older engines */ }
+        context.drawImage(image, x, y, w, h);
+        context.restore();
+      }
+
+      function drawShading(width, height) {
+        // Bottom shade for text legibility.
+        const bottom = context.createLinearGradient(0, height * 0.38, 0, height);
+        bottom.addColorStop(0, 'rgba(5,7,12,0)');
+        bottom.addColorStop(0.72, 'rgba(5,7,12,0.55)');
+        bottom.addColorStop(1, 'rgba(5,7,12,0.92)');
+        context.fillStyle = bottom;
+        context.fillRect(0, 0, width, height);
+        // Gentle top shade for the product badge.
+        const top = context.createLinearGradient(0, 0, 0, height * 0.2);
+        top.addColorStop(0, 'rgba(5,7,12,0.5)');
+        top.addColorStop(1, 'rgba(5,7,12,0)');
+        context.fillStyle = top;
+        context.fillRect(0, 0, width, height * 0.2);
+        // Subtle vignette.
+        const v = context.createRadialGradient(
+          width / 2, height / 2, Math.min(width, height) * 0.42,
+          width / 2, height / 2, Math.max(width, height) * 0.78,
+        );
+        v.addColorStop(0, 'rgba(0,0,0,0)');
+        v.addColorStop(1, 'rgba(0,0,0,0.26)');
+        context.fillStyle = v;
+        context.fillRect(0, 0, width, height);
+      }
+
+      function roundRect(x, y, w, h, r) {
+        const radius = Math.min(r, w / 2, h / 2);
+        context.beginPath();
+        context.moveTo(x + radius, y);
+        context.arcTo(x + w, y, x + w, y + h, radius);
+        context.arcTo(x + w, y + h, x, y + h, radius);
+        context.arcTo(x, y + h, x, y, radius);
+        context.arcTo(x, y, x + w, y, radius);
+        context.closePath();
+      }
+
+      // ---------- overlays ----------
+      function drawBadge(width, height, localTime) {
+        if (!data.productName) return;
+        const enter = easeOut(localTime / 0.45);
+        if (enter <= 0) return;
+        const fontSize = Math.round(width * 0.032);
+        context.save();
+        context.font = `700 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
+        const textWidth = context.measureText(data.productName).width;
+        const padX = fontSize * 0.85;
+        const pillW = Math.min(textWidth + padX * 2, width * 0.84);
+        const pillH = fontSize * 2;
+        const x = width * 0.06;
+        const y = height * 0.045 - (1 - enter) * height * 0.012;
+        context.globalAlpha = enter;
+        context.fillStyle = 'rgba(8,10,14,0.62)';
+        roundRect(x, y, pillW, pillH, pillH / 2);
+        context.fill();
+        context.fillStyle = ACCENT;
+        context.beginPath();
+        context.arc(x + padX * 0.62, y + pillH / 2, fontSize * 0.16, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = '#fdf6ea';
+        context.textAlign = 'left';
+        context.textBaseline = 'middle';
+        context.fillText(data.productName, x + padX * 1.05, y + pillH / 2 + 1, pillW - padX * 1.6);
+        context.restore();
+      }
+
+      function drawMainText(meta, width, height, localTime, sceneDuration) {
+        if (!meta.lines.length) return;
+        const enter = easeOut(localTime / 0.5);
+        const exitStart = Math.max(0.55, sceneDuration - 0.32);
+        const exit = localTime > exitStart ? 1 - smooth((localTime - exitStart) / 0.32) : 1;
+        const alpha = Math.min(enter, exit);
+        if (alpha <= 0) return;
+
+        const { fontSize, lineHeight, inset, lines } = meta;
+        const blockHeight = lines.length * lineHeight;
+        const baseY = height * 0.9 - blockHeight; // baseline of the last line sits at 90% height
+        const rise = (1 - enter) * height * 0.018;
+
+        context.save();
+        context.globalAlpha = alpha;
+        context.textAlign = 'left';
+        context.textBaseline = 'alphabetic';
+
+        // Accent bar that grows with the entrance, left of the text block.
+        const barW = Math.max(4, width * 0.008);
+        const barH = blockHeight * enter;
+        context.fillStyle = ACCENT;
+        roundRect(inset - barW * 2.6, baseY - blockHeight + (blockHeight - barH) + fontSize * 0.14, barW, barH, barW / 2);
+        context.fill();
+
+        context.font = `800 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
+        context.shadowColor = 'rgba(0,0,0,0.55)';
+        context.shadowBlur = fontSize * 0.32;
+        context.shadowOffsetY = fontSize * 0.05;
+        context.fillStyle = INK;
+        lines.forEach((line, i) => {
+          // Slight per-line stagger.
+          const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
+          context.save();
+          context.globalAlpha = alpha * lineEnter;
+          context.fillText(line, inset, baseY - (lines.length - 1 - i) * lineHeight + rise * (1 - (lineEnter - enter)));
+          context.restore();
+        });
+        context.restore();
+      }
+
+      function drawProgress(globalTime, width, height) {
+        if (!data.durationSeconds) return;
+        const p = clamp(globalTime / data.durationSeconds, 0, 1);
+        const h = Math.max(3, height * 0.0035);
+        context.save();
+        context.fillStyle = 'rgba(255,255,255,0.22)';
+        context.fillRect(0, height - h, width, h);
+        context.fillStyle = ACCENT;
+        context.fillRect(0, height - h, width * p, h);
+        context.restore();
+      }
+
+      // ---------- scene ----------
+      function drawScene(scene, index, progress, localTime, alpha = 1, offsetX = 0) {
         const width = canvas.width;
         const height = canvas.height;
         context.save();
         context.globalAlpha = alpha;
+        context.translate(offsetX, 0);
         context.fillStyle = '#08090d';
-        context.fillRect(0, 0, width, height);
-
+        context.fillRect(-Math.abs(offsetX), 0, width + Math.abs(offsetX) * 2, height);
         const image = images.get(scene.image);
-        const fit = Math.max(width / image.width, height / image.height);
-        let scale = fit;
-        let offsetX = 0;
-        let offsetY = 0;
-        if (scene.cameraMovement === 'zoom') {
-          scale *= 1 + 0.12 * ease(progress);
-        } else if (scene.cameraMovement === 'pan') {
-          scale *= 1.08;
-          offsetX = (ease(progress) - 0.5) * width * 0.08;
-          offsetY = (0.5 - ease(progress)) * height * 0.025;
-        }
-        const imageWidth = image.width * scale;
-        const imageHeight = image.height * scale;
-        context.drawImage(
-          image,
-          (width - imageWidth) / 2 + offsetX,
-          (height - imageHeight) / 2 + offsetY,
-          imageWidth,
-          imageHeight,
-        );
-
-        const shade = context.createLinearGradient(0, height * 0.43, 0, height);
-        shade.addColorStop(0, 'rgba(5, 7, 12, 0)');
-        shade.addColorStop(1, 'rgba(5, 7, 12, 0.88)');
-        context.fillStyle = shade;
-        context.fillRect(0, 0, width, height);
-
-        const inset = width * 0.09;
-        context.textAlign = 'left';
-        context.textBaseline = 'alphabetic';
-        context.fillStyle = '#f0d7b6';
-        context.font = `600 ${Math.round(width * 0.034)}px Arial, sans-serif`;
-        context.fillText(data.productName, inset, height * 0.78, width - inset * 2);
-        context.fillStyle = '#fffaf2';
-        context.font = `600 ${Math.round(width * 0.055)}px Arial, sans-serif`;
-        drawWrappedText(scene.onScreenText || scene.title, inset, height * 0.85, width - inset * 2, height * 0.065);
+        if (image) drawPhoto(image, width, height, cameraFor(scene, index, progress));
+        drawShading(width, height);
+        drawBadge(width, height, localTime);
+        drawMainText(sceneMeta[index], width, height, localTime, scene.duration);
         context.restore();
       }
 
@@ -101,21 +244,31 @@
         }
         const scene = data.scenes[index];
         const localTime = t - cursor;
-        const progress = localTime / scene.duration;
-        const transitionLength = Math.min(0.55, scene.duration * 0.2);
+        const progress = scene.duration ? localTime / scene.duration : 0;
+        const transitionLength = Math.min(0.5, scene.duration * 0.2);
+
+        context.fillStyle = '#08090d';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+
         if (index > 0 && scene.transition !== 'cut' && localTime < transitionLength) {
-          const amount = ease(localTime / transitionLength);
+          const amount = smooth(localTime / transitionLength);
+          const previous = data.scenes[index - 1];
+          const prevProgress = 1;
           if (scene.transition === 'fade') {
-            context.fillStyle = '#08090d';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            drawScene(scene, progress, amount);
-          } else {
-            drawScene(data.scenes[index - 1], 1, 1 - amount);
-            drawScene(scene, progress, amount);
+            // Fade through black: out in the first half, in during the second.
+            if (amount < 0.5) {
+              drawScene(previous, index - 1, prevProgress, previous.duration, 1 - amount * 2);
+            } else {
+              drawScene(scene, index, progress, localTime, (amount - 0.5) * 2);
+            }
+          } else { // dissolve: crossfade, with a slight push for life
+            drawScene(previous, index - 1, prevProgress, previous.duration, 1);
+            drawScene(scene, index, progress, localTime, amount);
           }
         } else {
-          drawScene(scene, progress);
+          drawScene(scene, index, progress, localTime);
         }
+        drawProgress(t, canvas.width, canvas.height);
       }
 
       async function load() {
@@ -128,11 +281,24 @@
         await Promise.all([...new Set(data.scenes.map((scene) => scene.image))].map(async (src) => {
           const image = new Image();
           image.src = `./${src}`;
-          await image.decode();
+          // decode() can stall in some headless engines; never let it block the job.
+          await Promise.race([
+            image.decode(),
+            new Promise((resolve) => setTimeout(resolve, 2000)),
+          ]);
           images.set(src, image);
         }));
+        // Font readiness is nice-to-have; do not block rendering on it.
+        await Promise.race([
+          document.fonts.ready,
+          new Promise((resolve) => setTimeout(resolve, 300)),
+        ]);
+        sceneMeta = data.scenes.map((scene) => layoutSceneText(scene, canvas.width, canvas.height));
         window.DUR = data.durationSeconds;
         window.render = render;
+        // Test hook: #t=<seconds> renders one frame at that time (used by automated checks).
+        const hashTime = Number(new URLSearchParams(location.hash.slice(1)).get('t'));
+        render(Number.isFinite(hashTime) && hashTime > 0 ? hashTime : 0);
         window.READY = true;
       }
 
