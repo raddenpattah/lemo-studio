@@ -18,7 +18,10 @@ import type {
 const apiKeyStorageKey = 'lemo-studio.gemini-api-key'
 const modelStorageKey = 'lemo-studio.gemini-model'
 
-export const defaultGeminiModel = 'gemini-2.5-flash'
+// Moving alias, not a pinned version: Google retired gemini-2.5-flash for
+// new API keys (404 "no longer available to new users", late 2026), and the
+// alias always resolves to the current Flash model.
+export const defaultGeminiModel = 'gemini-flash-latest'
 
 export interface GeminiSettings {
   apiKey: string
@@ -70,27 +73,37 @@ async function callGeminiJson<T>(
       parts.push({ inlineData: { mimeType: match[1], data: match[2] } })
     }
   }
-  let response: Response
-  try {
-    response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: {
-            temperature: 0.85,
-            responseMimeType: 'application/json',
-            responseSchema,
+  const body = JSON.stringify({
+    contents: [{ parts }],
+    generationConfig: {
+      temperature: 0.85,
+      responseMimeType: 'application/json',
+      responseSchema,
+    },
+  })
+  // A pinned model can 404 when Google retires it for new keys (happened to
+  // gemini-2.5-flash). On 404, retry once with the moving alias.
+  const candidateModels = model === defaultGeminiModel ? [model] : [model, defaultGeminiModel]
+  let response: Response | undefined
+  for (const candidate of candidateModels) {
+    try {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidate)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
           },
-        }),
-      },
-    )
-  } catch {
+          body,
+        },
+      )
+    } catch {
+      throw new Error('Tidak bisa menghubungi Gemini. Periksa koneksi internet kamu.')
+    }
+    if (response.status !== 404) break
+  }
+  if (!response) {
     throw new Error('Tidak bisa menghubungi Gemini. Periksa koneksi internet kamu.')
   }
   if (response.status === 400 || response.status === 401 || response.status === 403) {
@@ -98,6 +111,11 @@ async function callGeminiJson<T>(
   }
   if (response.status === 429) {
     throw new Error('Kuota Gemini (tier gratis) sedang habis. Coba lagi nanti.')
+  }
+  if (response.status === 404) {
+    throw new Error(
+      'Model Gemini tidak ditemukan untuk API key ini. Di Settings, isi model dengan "gemini-flash-latest" lalu simpan.',
+    )
   }
   if (!response.ok) {
     throw new Error(`Gemini membalas dengan error ${response.status}.`)
