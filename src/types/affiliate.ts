@@ -3,7 +3,7 @@ import type { Project } from './project'
 export type AffiliateStage = 'product' | 'script' | 'storyboard' | 'preview'
 export type AffiliateWorkflowStep = AffiliateStage | 'render'
 export type CameraMovement = 'zoom' | 'pan' | 'static'
-export type SceneTransition = 'cut' | 'fade' | 'dissolve'
+export type SceneTransition = 'cut' | 'fade' | 'dissolve' | 'slide' | 'wipe' | 'zoom' | 'whip' | 'glitch' | 'spin' | 'flash' | 'iris' | 'blur' | 'drop'
 export type VideoDuration = 15 | 20 | 30 | 60
 
 export interface ProductBrief {

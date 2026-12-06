@@ -395,26 +395,26 @@
       // 20 curated modes share one engine; each mode only changes palette,
       // background pattern, entrance motion, text effect and transition.
       const MOTION_MODES = {
-        'pastel-pop':      { bg: ['#bfe8fd', '#fff3c4'], ink: '#0b3054', accent: '#ec008c', accent2: '#ffc93c', pattern: 'blobs',    enter: 'pop',   textFx: 'pop',   transition: 'fade',  confetti: true },
+        'pastel-pop':      { bg: ['#bfe8fd', '#fff3c4'], ink: '#0b3054', accent: '#ec008c', accent2: '#ffc93c', pattern: 'blobs',    enter: 'pop',   textFx: 'pop',   transition: 'zoom',  confetti: true },
         'biru-segar':      { bg: ['#aee3ff', '#e8fbff'], ink: '#083b66', accent: '#0284c7', accent2: '#38bdf8', pattern: 'waves',    enter: 'rise',  textFx: 'slide', transition: 'slide' },
-        'pink-manis':      { bg: ['#ffd6ec', '#fff0f7'], ink: '#6d1039', accent: '#ec4899', accent2: '#f9a8d4', pattern: 'dots',     enter: 'pop',   textFx: 'pop',   transition: 'fade' },
-        'kuning-ceria':    { bg: ['#fff3b0', '#fffbe8'], ink: '#5b4a00', accent: '#f59e0b', accent2: '#ec008c', pattern: 'rays',     enter: 'zoom',  textFx: 'pop',   transition: 'wipe',  confetti: true },
-        'mint-tenang':     { bg: ['#d9fbe9', '#f4fff9'], ink: '#0c4a34', accent: '#10b981', accent2: '#6ee7b7', pattern: 'blobs',    enter: 'rise',  textFx: 'slide', transition: 'fade' },
-        'lavender-lembut': { bg: ['#e6dcff', '#faf7ff'], ink: '#3b2a63', accent: '#8b5cf6', accent2: '#c4b5fd', pattern: 'dots',     enter: 'pop',   textFx: 'slide', transition: 'fade' },
-        'senja-oranye':    { bg: ['#ffd9b0', '#fff3e2'], ink: '#5f2d0c', accent: '#ea580c', accent2: '#fbbf24', pattern: 'waves',    enter: 'slide', textFx: 'pop',   transition: 'slide' },
+        'pink-manis':      { bg: ['#ffd6ec', '#fff0f7'], ink: '#6d1039', accent: '#ec4899', accent2: '#f9a8d4', pattern: 'dots',     enter: 'pop',   textFx: 'pop',   transition: 'iris' },
+        'kuning-ceria':    { bg: ['#fff3b0', '#fffbe8'], ink: '#5b4a00', accent: '#f59e0b', accent2: '#ec008c', pattern: 'rays',     enter: 'zoom',  textFx: 'pop',   transition: 'whip',  confetti: true },
+        'mint-tenang':     { bg: ['#d9fbe9', '#f4fff9'], ink: '#0c4a34', accent: '#10b981', accent2: '#6ee7b7', pattern: 'blobs',    enter: 'rise',  textFx: 'slide', transition: 'blur' },
+        'lavender-lembut': { bg: ['#e6dcff', '#faf7ff'], ink: '#3b2a63', accent: '#8b5cf6', accent2: '#c4b5fd', pattern: 'dots',     enter: 'pop',   textFx: 'slide', transition: 'dissolve' },
+        'senja-oranye':    { bg: ['#ffd9b0', '#fff3e2'], ink: '#5f2d0c', accent: '#ea580c', accent2: '#fbbf24', pattern: 'waves',    enter: 'slide', textFx: 'pop',   transition: 'drop' },
         'mono-elegan':     { bg: ['#f4f4f5', '#ffffff'], ink: '#18181b', accent: '#18181b', accent2: '#a1a1aa', pattern: 'none',     enter: 'rise',  textFx: 'slide', transition: 'fade' },
-        'neon-malam':      { bg: ['#0b1026', '#1b1140'], ink: '#f5f3ff', accent: '#22d3ee', accent2: '#f472b6', pattern: 'grid',     enter: 'zoom',  textFx: 'pop',   transition: 'wipe',  dark: true },
-        'krim-vintage':    { bg: ['#f7ead2', '#fdf8ec'], ink: '#4a3421', accent: '#b45309', accent2: '#d97706', pattern: 'halftone', enter: 'rise',  textFx: 'type',  transition: 'fade' },
-        'merah-berani':    { bg: ['#ffe1e1', '#fff5f5'], ink: '#5f0f0f', accent: '#dc2626', accent2: '#f97316', pattern: 'rays',     enter: 'zoom',  textFx: 'pop',   transition: 'wipe' },
+        'neon-malam':      { bg: ['#0b1026', '#1b1140'], ink: '#f5f3ff', accent: '#22d3ee', accent2: '#f472b6', pattern: 'grid',     enter: 'zoom',  textFx: 'pop',   transition: 'glitch',  dark: true },
+        'krim-vintage':    { bg: ['#f7ead2', '#fdf8ec'], ink: '#4a3421', accent: '#b45309', accent2: '#d97706', pattern: 'halftone', enter: 'rise',  textFx: 'type',  transition: 'blur' },
+        'merah-berani':    { bg: ['#ffe1e1', '#fff5f5'], ink: '#5f0f0f', accent: '#dc2626', accent2: '#f97316', pattern: 'rays',     enter: 'zoom',  textFx: 'pop',   transition: 'whip' },
         'awan-lembut':     { bg: ['#e3f2ff', '#ffffff'], ink: '#1e3a5f', accent: '#60a5fa', accent2: '#93c5fd', pattern: 'blobs',    enter: 'rise',  textFx: 'slide', transition: 'fade' },
-        'permen':          { bg: ['#ffe4f1', '#e0f7ff'], ink: '#6d1039', accent: '#ec008c', accent2: '#06b6d4', pattern: 'stripes',  enter: 'pop',   textFx: 'pop',   transition: 'slide', confetti: true },
+        'permen':          { bg: ['#ffe4f1', '#e0f7ff'], ink: '#6d1039', accent: '#ec008c', accent2: '#06b6d4', pattern: 'stripes',  enter: 'pop',   textFx: 'pop',   transition: 'spin', confetti: true },
         'tropis':          { bg: ['#ccfbf1', '#fef9c3'], ink: '#134e4a', accent: '#0d9488', accent2: '#84cc16', pattern: 'waves',    enter: 'slide', textFx: 'slide', transition: 'slide' },
-        'emas-premium':    { bg: ['#101828', '#1d2939'], ink: '#f9fafb', accent: '#d4af37', accent2: '#f6e27a', pattern: 'none',     enter: 'rise',  textFx: 'slide', transition: 'fade',  dark: true },
+        'emas-premium':    { bg: ['#101828', '#1d2939'], ink: '#f9fafb', accent: '#d4af37', accent2: '#f6e27a', pattern: 'none',     enter: 'rise',  textFx: 'slide', transition: 'zoom',  dark: true },
         'putih-bersih':    { bg: ['#ffffff', '#f1f5f9'], ink: '#0f172a', accent: '#0ea5e9', accent2: '#64748b', pattern: 'none',     enter: 'rise',  textFx: 'slide', transition: 'fade' },
-        'fajar':           { bg: ['#ffe5d4', '#ffeef7'], ink: '#612a0c', accent: '#f97316', accent2: '#ec4899', pattern: 'blobs',    enter: 'pop',   textFx: 'pop',   transition: 'fade' },
-        'elektrik':        { bg: ['#dbeafe', '#eff6ff'], ink: '#172554', accent: '#2563eb', accent2: '#06b6d4', pattern: 'grid',     enter: 'zoom',  textFx: 'pop',   transition: 'wipe' },
-        'stroberi':        { bg: ['#ffe4e6', '#fff1f2'], ink: '#4c0519', accent: '#e11d48', accent2: '#fb7185', pattern: 'dots',     enter: 'pop',   textFx: 'pop',   transition: 'fade',  confetti: true },
-        'kopi-susu':       { bg: ['#efe6da', '#faf6f0'], ink: '#3f2d20', accent: '#92400e', accent2: '#d6a05a', pattern: 'halftone', enter: 'rise',  textFx: 'type',  transition: 'fade' },
+        'fajar':           { bg: ['#ffe5d4', '#ffeef7'], ink: '#612a0c', accent: '#f97316', accent2: '#ec4899', pattern: 'blobs',    enter: 'pop',   textFx: 'pop',   transition: 'dissolve' },
+        'elektrik':        { bg: ['#dbeafe', '#eff6ff'], ink: '#172554', accent: '#2563eb', accent2: '#06b6d4', pattern: 'grid',     enter: 'zoom',  textFx: 'pop',   transition: 'glitch' },
+        'stroberi':        { bg: ['#ffe4e6', '#fff1f2'], ink: '#4c0519', accent: '#e11d48', accent2: '#fb7185', pattern: 'dots',     enter: 'pop',   textFx: 'pop',   transition: 'iris',  confetti: true },
+        'kopi-susu':       { bg: ['#efe6da', '#faf6f0'], ink: '#3f2d20', accent: '#92400e', accent2: '#d6a05a', pattern: 'halftone', enter: 'rise',  textFx: 'type',  transition: 'dissolve' },
       };
       const imageAlpha = new Map();
 
@@ -769,7 +769,7 @@
         }
       }
 
-      function drawMotionScene(scene, index, localTime, t, mode, alpha = 1, offsetX = 0, clipW = null) {
+      function drawMotionScene(scene, index, localTime, t, mode, alpha = 1, offsetX = 0, clipW = null, fx = null) {
         const w = canvas.width;
         const h = canvas.height;
         const count = data.scenes.length;
@@ -780,6 +780,19 @@
           context.beginPath();
           context.rect(0, 0, clipW, h);
           context.clip();
+        }
+        if (fx) {
+          if (fx.blur) context.filter = `blur(${fx.blur}px)`;
+          if (fx.wipe != null) { context.beginPath(); context.rect(0, 0, fx.wipe, h); context.clip(); }
+          if (fx.circleR != null) { context.beginPath(); context.arc(w / 2, h / 2, fx.circleR, 0, Math.PI * 2); context.clip(); }
+          if (fx.slice) { context.beginPath(); context.rect(0, fx.slice[0], w, fx.slice[1] - fx.slice[0]); context.clip(); }
+          if (fx.dy) context.translate(0, fx.dy);
+          if (fx.scale || fx.scaleX || fx.rotate) {
+            context.translate(w / 2, h / 2);
+            if (fx.rotate) context.rotate(fx.rotate);
+            context.scale(fx.scaleX || fx.scale || 1, fx.scale || 1);
+            context.translate(-w / 2, -h / 2);
+          }
         }
         context.translate(offsetX, 0);
         drawMotionBg(mode, t, w, h);
@@ -811,19 +824,16 @@
         const scene = data.scenes[index];
         const localTime = t - cursor;
         const transitionLength = Math.min(0.45, scene.duration * 0.2);
+        // Pre-fill so effect transforms that shrink a scene (spin, iris)
+        // never show stale pixels from the previous frame at the edges.
+        context.fillStyle = mode.bg[1];
+        context.fillRect(0, 0, w, h);
         if (index > 0 && mode.transition !== 'cut' && localTime < transitionLength) {
           const amount = smooth(localTime / transitionLength);
           const previous = data.scenes[index - 1];
-          if (mode.transition === 'fade') {
-            drawMotionScene(previous, index - 1, previous.duration, t, mode, 1);
-            drawMotionScene(scene, index, localTime, t, mode, amount);
-          } else if (mode.transition === 'slide') {
-            drawMotionScene(previous, index - 1, previous.duration, t, mode, 1, -amount * w * 0.25);
-            drawMotionScene(scene, index, localTime, t, mode, 1, (1 - amount) * w);
-          } else { // wipe
-            drawMotionScene(previous, index - 1, previous.duration, t, mode, 1);
-            drawMotionScene(scene, index, localTime, t, mode, 1, 0, amount * w);
-          }
+          const paintPrev = (alpha, fx) => drawMotionScene(previous, index - 1, previous.duration, t, mode, alpha, (fx && fx.dx) || 0, null, fx);
+          const paintCurr = (alpha, fx) => drawMotionScene(scene, index, localTime, t, mode, alpha, (fx && fx.dx) || 0, null, fx);
+          paintTransition(mode.transition, amount, paintPrev, paintCurr, w, h, false);
         } else {
           drawMotionScene(scene, index, localTime, t, mode, 1);
         }
@@ -840,12 +850,93 @@
         }
       }
 
+      function hash01(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+
+      // Paints a scene boundary: paintPrev/paintCurr(alpha, fx) draw one
+      // scene with an optional effect transform. Every effect is a pure
+      // function of progress p, keeping frames deterministic.
+      function paintTransition(kind, p, paintPrev, paintCurr, w, h, throughBlack) {
+        if (kind === 'fade' && throughBlack) {
+          if (p < 0.5) paintPrev(1 - p * 2); else paintCurr((p - 0.5) * 2);
+          return;
+        }
+        switch (kind) {
+          case 'dissolve':
+            paintPrev(1); paintCurr(p);
+            break;
+          case 'slide':
+            paintPrev(1, { dx: -p * w * 0.25 }); paintCurr(1, { dx: (1 - p) * w });
+            break;
+          case 'wipe':
+            paintPrev(1); paintCurr(1, { wipe: p * w });
+            break;
+          case 'zoom':
+            paintCurr(1); paintPrev(1 - p, { scale: 1 + 0.8 * p });
+            break;
+          case 'whip':
+            paintCurr(1);
+            paintPrev(0.22 * (1 - p), { dx: -p * w * 0.9 + 52 * (1 - p) });
+            paintPrev(1 - p * 0.55, { dx: -p * w * 0.9, scaleX: 1 + 0.3 * Math.sin(p * Math.PI) });
+            break;
+          case 'glitch': {
+            paintCurr(1);
+            const amp = Math.sin(p * Math.PI);
+            const step = Math.floor(p * 16);
+            paintPrev(0.28 * amp, { dx: (hash01(step * 3.7) - 0.5) * 34 * amp });
+            const slices = 12;
+            for (let i = 0; i < slices; i += 1) {
+              const y0 = (h * i) / slices;
+              const jitter = (hash01(i * 17.3 + step * 29.1) - 0.5) * 120 * amp;
+              paintPrev(0.95 * (1 - p), { slice: [y0, y0 + h / slices + 1], dx: jitter });
+            }
+            break;
+          }
+          case 'spin':
+            paintCurr(1, { rotate: 0.1 * (1 - p), scale: 0.92 + 0.08 * p });
+            paintPrev(1 - p, { rotate: -0.14 * p, scale: 1 - 0.1 * p });
+            break;
+          case 'flash':
+            paintPrev(1); paintCurr(p);
+            context.save();
+            context.globalAlpha = Math.sin(p * Math.PI) * 0.85;
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, w, h);
+            context.restore();
+            break;
+          case 'iris':
+            paintCurr(1);
+            paintPrev(1, { circleR: Math.max(0.001, (1 - p) * Math.hypot(w, h) * 0.52) });
+            break;
+          case 'blur':
+            paintPrev(1, { blur: p * 16 }); paintCurr(p, { blur: (1 - p) * 16 });
+            break;
+          case 'drop':
+            paintCurr(1); paintPrev(1 - p * 0.35, { dy: p * h });
+            break;
+          default: // 'fade' crossfade and any unknown kind
+            paintPrev(1); paintCurr(p);
+        }
+      }
+
       // ---------- scene ----------
-      function drawScene(scene, index, progress, localTime, alpha = 1, offsetX = 0) {
+      function drawScene(scene, index, progress, localTime, alpha = 1, offsetX = 0, fx = null) {
         const width = canvas.width;
         const height = canvas.height;
         context.save();
         context.globalAlpha = alpha;
+        if (fx) {
+          if (fx.blur) context.filter = `blur(${fx.blur}px)`;
+          if (fx.wipe != null) { context.beginPath(); context.rect(0, 0, fx.wipe, height); context.clip(); }
+          if (fx.circleR != null) { context.beginPath(); context.arc(width / 2, height / 2, fx.circleR, 0, Math.PI * 2); context.clip(); }
+          if (fx.slice) { context.beginPath(); context.rect(0, fx.slice[0], width, fx.slice[1] - fx.slice[0]); context.clip(); }
+          if (fx.dy) context.translate(0, fx.dy);
+          if (fx.scale || fx.scaleX || fx.rotate) {
+            context.translate(width / 2, height / 2);
+            if (fx.rotate) context.rotate(fx.rotate);
+            context.scale(fx.scaleX || fx.scale || 1, fx.scale || 1);
+            context.translate(-width / 2, -height / 2);
+          }
+        }
         context.translate(offsetX, 0);
         context.fillStyle = '#08090d';
         context.fillRect(-Math.abs(offsetX), 0, width + Math.abs(offsetX) * 2, height);
@@ -883,18 +974,9 @@
         if (index > 0 && scene.transition !== 'cut' && localTime < transitionLength) {
           const amount = smooth(localTime / transitionLength);
           const previous = data.scenes[index - 1];
-          const prevProgress = 1;
-          if (scene.transition === 'fade') {
-            // Fade through black: out in the first half, in during the second.
-            if (amount < 0.5) {
-              drawScene(previous, index - 1, prevProgress, previous.duration, 1 - amount * 2);
-            } else {
-              drawScene(scene, index, progress, localTime, (amount - 0.5) * 2);
-            }
-          } else { // dissolve: crossfade, with a slight push for life
-            drawScene(previous, index - 1, prevProgress, previous.duration, 1);
-            drawScene(scene, index, progress, localTime, amount);
-          }
+          const paintPrev = (alpha, fx) => drawScene(previous, index - 1, 1, previous.duration, alpha, (fx && fx.dx) || 0, fx);
+          const paintCurr = (alpha, fx) => drawScene(scene, index, progress, localTime, alpha, (fx && fx.dx) || 0, fx);
+          paintTransition(scene.transition, amount, paintPrev, paintCurr, canvas.width, canvas.height, true);
         } else {
           drawScene(scene, index, progress, localTime);
         }

@@ -511,7 +511,7 @@ fn validate_workflow(workflow: &AffiliateWorkflow) -> Result<(), String> {
             || scene.title.chars().count() > 120
             || !(1..=60).contains(&scene.duration)
             || !matches!(scene.camera_movement.as_str(), "zoom" | "pan" | "static")
-            || !matches!(scene.transition.as_str(), "cut" | "fade" | "dissolve")
+            || !matches!(scene.transition.as_str(), "cut" | "fade" | "dissolve" | "slide" | "wipe" | "zoom" | "whip" | "glitch" | "spin" | "flash" | "iris" | "blur" | "drop")
             || scene.visual_description.chars().count() > 1200
             || scene.on_screen_text.chars().count() > 1200
             || scene.narration.chars().count() > 3000

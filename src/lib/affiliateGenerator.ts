@@ -79,7 +79,7 @@ export function generateDemoStoryboard(workflow: AffiliateWorkflow): StoryboardS
       cameraMovement: index % 3 === 0 ? 'static' : index % 3 === 1 ? 'zoom' : 'pan',
       onScreenText: narration,
       narration,
-      transition: 'cut',
+      transition: index === 0 ? 'cut' : index === count - 1 ? 'fade' : (['dissolve', 'zoom', 'slide', 'wipe', 'blur'] as const)[index % 5],
       style: index === 0 ? 'hook' : index === count - 1 ? 'endcard' : index % 2 === 1 ? 'feature' : 'standard',
     }
   })

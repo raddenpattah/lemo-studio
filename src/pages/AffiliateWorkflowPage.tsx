@@ -1549,6 +1549,16 @@ export function AffiliateWorkflowPage() {
                         <option value="cut">Cut</option>
                         <option value="fade">Fade</option>
                         <option value="dissolve">Dissolve</option>
+                        <option value="slide">Slide</option>
+                        <option value="wipe">Wipe</option>
+                        <option value="zoom">Zoom</option>
+                        <option value="whip">Whip pan</option>
+                        <option value="glitch">Glitch</option>
+                        <option value="spin">Spin</option>
+                        <option value="flash">Flash</option>
+                        <option value="iris">Iris</option>
+                        <option value="blur">Blur</option>
+                        <option value="drop">Drop</option>
                       </select>
                     </label>
                     <label className="form-field affiliate-field">

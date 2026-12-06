@@ -492,7 +492,7 @@ const storyboardSchema: GeminiSchema = {
           durationSeconds: { type: 'INTEGER' },
           photoIndex: { type: 'INTEGER' },
           cameraMovement: { type: 'STRING', enum: ['zoom', 'pan', 'static'] },
-          transition: { type: 'STRING', enum: ['cut', 'fade', 'dissolve'] },
+          transition: { type: 'STRING', enum: ['cut', 'fade', 'dissolve', 'slide', 'wipe', 'zoom', 'whip', 'glitch', 'spin', 'flash', 'iris', 'blur', 'drop'] },
           style: { type: 'STRING', enum: ['standard', 'hook', 'feature', 'endcard'] },
         },
         required: ['title', 'narration', 'onScreenText', 'visualDescription', 'durationSeconds', 'photoIndex', 'cameraMovement', 'transition', 'style'],
@@ -503,7 +503,7 @@ const storyboardSchema: GeminiSchema = {
 }
 
 const cameraMovements: CameraMovement[] = ['zoom', 'pan', 'static']
-const transitions: SceneTransition[] = ['cut', 'fade', 'dissolve']
+const transitions: SceneTransition[] = ['cut', 'fade', 'dissolve', 'slide', 'wipe', 'zoom', 'whip', 'glitch', 'spin', 'flash', 'iris', 'blur', 'drop']
 
 /**
  * Force whole-second scene durations to sum exactly to `totalSeconds`,
@@ -586,7 +586,7 @@ export async function generateStoryboardWithGemini(
     '- onScreenText: teks yang tampil di layar, maksimal 7 kata, boleh berbeda dari narasi (lebih ringkas dan memancing).',
     '- photoIndex: indeks foto yang paling cocok untuk adegan itu. Boleh mengulang foto bila perlu.',
     '- cameraMovement: "zoom" untuk penekanan/detail, "pan" untuk adegan yang terasa bergerak/menjelajah, "static" untuk momen tenang atau CTA. Variasikan dengan alasan, jangan berurutan sama semua.',
-    '- transition: "cut" untuk tempo cepat, "dissolve" untuk perpindahan halus, "fade" hanya untuk adegan terakhir bila cocok.',
+    '- transition: "cut" untuk tempo cepat, "dissolve" untuk perpindahan halus, "fade" lembut, "zoom" untuk penekanan dramatis, "whip" untuk energi tinggi, "glitch" untuk kesan digital, "spin" untuk kesan playful, "flash" untuk kejutan, "iris" untuk fokus ke produk, "blur" untuk perpindahan lembut, "slide"/"wipe" untuk perpindahan bersih, "drop" untuk kesan santai. Variasikan, dan jangan pakai efek heboh (whip/glitch/spin/flash) di dua adegan berurutan.',
     '- style: gaya visual adegan — variasikan supaya video tidak monoton. Adegan pertama WAJIB "hook" (teks besar di tengah layar), adegan terakhir WAJIB "endcard" (layar penutup dengan tombol CTA), adegan manfaat/detail produk pakai "feature" (teks di dalam kartu), sisanya "standard".',
     '- onScreenText adegan terakhir (endcard): CTA singkat maksimal 5 kata yang menyebut keranjang di KIRI BAWAH layar, contoh "Klik keranjang kiri bawah!". Jangan menulis "keranjang kuning".',
     '- visualDescription: 1 kalimat menjelaskan apa yang terlihat di adegan itu.',
